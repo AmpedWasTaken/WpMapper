@@ -64,8 +64,7 @@ func readAPI(c *http.Client,base *url.URL,username,password,route string,query u
 	const maxBytes=8<<20
 	body,err:=io.ReadAll(io.LimitReader(resp.Body,maxBytes+1))
 	if err!=nil || len(body)>maxBytes {return errors.New("response unreadable or exceeds 8 MiB")}
-	if err=json.Unmarshal(body,dest);err!=nil {return errors.New("unexpected REST response")}
-	return nil
+	return decodeJSONResponse(resp.Header.Get("Content-Type"),body,dest)
 }
 
 func audit(c *http.Client,base *url.URL,username,password string)(Report,error) {
