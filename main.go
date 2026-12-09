@@ -145,6 +145,9 @@ func printReport(w io.Writer, r Report, format string) error {
 		return e.Encode(r)
 	}
 	output := &reportWriter{dest: w}
+	if err := printBanner(output, bannerColorEnabled(w)); err != nil {
+		return err
+	}
 	t := tabwriter.NewWriter(output, 0, 4, 2, ' ', 0)
 	fmt.Fprintf(t, "WpMapper | %s\nMode: %s\nCoverage: %v\n\n", safe(r.Target), r.Mode, r.Coverage)
 	if r.Transport != nil {
