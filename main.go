@@ -77,15 +77,15 @@ func audit(c *http.Client,base *url.URL,username,password string)(Report,error) 
 	userAPI,err:=inspectUserAPI(c,base,username,password)
 	if err!=nil {r.Limitations=append(r.Limitations,"Authenticated user API status unavailable.")} else {r.UserAPI=&userAPI;r.Coverage=append(r.Coverage,"user_api_status")}
 	var plugins []Component
-	if err:=readAPI(c,base,username,password,"plugins",url.Values{"context":{"edit"},"_fields":{"plugin,version,status,requires_wp,requires_php"}},&plugins);err!=nil || plugins==nil {
-		r.Limitations=append(r.Limitations,"Plugin inventory unavailable or insufficient permissions.")
+	if err:=readAPI(c,base,username,password,"plugins",url.Values{"context":{"edit"},"_fields":{"plugin,version,status,requires_wp,requires_php"}},&plugins);err!=nil || validateInventory(plugins,false)!=nil {
+		r.Limitations=append(r.Limitations,"Plugin inventory unavailable, invalid or insufficient permissions.")
 	} else {
 		r.Plugins=plugins
 		r.Coverage=append(r.Coverage,"plugins")
 	}
 	var themes []Component
-	if err:=readAPI(c,base,username,password,"themes",url.Values{"status[]":{"active","inactive"},"_fields":{"stylesheet,version,status,requires_wp,requires_php"}},&themes);err!=nil || themes==nil {
-		r.Limitations=append(r.Limitations,"Theme inventory unavailable or insufficient permissions.")
+	if err:=readAPI(c,base,username,password,"themes",url.Values{"status[]":{"active","inactive"},"_fields":{"stylesheet,version,status,requires_wp,requires_php"}},&themes);err!=nil || validateInventory(themes,true)!=nil {
+		r.Limitations=append(r.Limitations,"Theme inventory unavailable, invalid or insufficient permissions.")
 	} else {
 		r.Themes=themes
 		r.Coverage=append(r.Coverage,"themes")
@@ -107,7 +107,7 @@ func printReport(w io.Writer,r Report,format string)error {
 	for _,group:=range []struct{name string;list []Component}{{"plugin",r.Plugins},{"theme",r.Themes}} {
 		for _,x:=range group.list {
 			name:=x.Plugin;if group.name=="theme"{name=x.Stylesheet}
-			fmt.Fprintf(t,"%s\t%s\t%s\t%s\t%s\t%s\n",group.name,safe(name),safe(x.Version),safe(x.Status),safe(x.RequiresWP),safe(x.RequiresPHP))
+			fmt.Fprintf(t,"%s\t%s\t%s\t%s\t%s\t%s\n",group.name,safe(name),displayValue(x.Version),displayValue(x.Status),displayValue(x.RequiresWP),displayValue(x.RequiresPHP))
 		}
 	}
 	for _,s:=range r.Limitations {fmt.Fprintln(t,s)}

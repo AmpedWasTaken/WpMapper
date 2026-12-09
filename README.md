@@ -47,14 +47,6 @@ go test ./...
 go vet ./...
 ```
 
-### Inventory accuracy fixtures
-
-```sh
-go test -run TestFixture -v
-go test -run '^, not affiliated with WordPress. The banner includes the WordPress mark from [Simple Icons](https://github.com/simple-icons/simple-icons/blob/develop/icons/wordpress.svg); see the [WordPress logo resources and trademark guidance](https://wordpress.org/about/logos/).
- -bench BenchmarkFixtureAccuracy -benchmem
-```
-
-The test-only synthetic inventory contains 60 components. The metric helper distinguishes missing and unexpected components, duplicate entries, unknown or conflicting versions, and exact version matches. These tests validate the measurement logic, not the discovery accuracy of a live website scanner. Pre-release version strings remain distinct.
+Administrative API inventory responses with missing or duplicate component identifiers are rejected rather than reported as complete. Missing version or status values appear as unknown in terminal output. Original version strings are preserved.
 
 WpMapper is an independent project, not affiliated with WordPress. The banner includes the WordPress mark from [Simple Icons](https://github.com/simple-icons/simple-icons/blob/develop/icons/wordpress.svg); see the [WordPress logo resources and trademark guidance](https://wordpress.org/about/logos/).
