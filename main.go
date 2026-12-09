@@ -144,7 +144,8 @@ func printReport(w io.Writer, r Report, format string) error {
 		e.SetIndent("", "  ")
 		return e.Encode(r)
 	}
-	t := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	output := &reportWriter{dest: w}
+	t := tabwriter.NewWriter(output, 0, 4, 2, ' ', 0)
 	fmt.Fprintf(t, "WpMapper | %s\nMode: %s\nCoverage: %v\n\n", safe(r.Target), r.Mode, r.Coverage)
 	if r.Transport != nil {
 		printTransport(t, *r.Transport)
@@ -173,7 +174,10 @@ func printReport(w io.Writer, r Report, format string) error {
 	for _, s := range r.Limitations {
 		fmt.Fprintln(t, s)
 	}
-	return t.Flush()
+	if err := t.Flush(); err != nil {
+		return err
+	}
+	return output.err
 }
 
 func run(args []string, out, errOut io.Writer) error {

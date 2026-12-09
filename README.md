@@ -86,6 +86,10 @@ In JSON, `transport.page` identifies the source URL, method, HTTP status, media 
 
 For example, the WordPress lab plugin serves `example.js?ver=44` and reports installed version `1.4.0-rc.2`. JSON stores `44` in the observation’s `asset_version_labels` and `1.4.0-rc.2` in the plugin inventory’s `version`. A cached reference can also point to an inactive component. Each successful inventory collection includes its request URL in `inventory_sources`.
 
+### Export reliability
+
+A report write failure is returned to the CLI rather than silently accepting a truncated terminal export. Public mode remains usable without credentials. It does not retrieve the assets referenced in a page or claim an installed plugin inventory from HTML alone.
+
 ## Authorized administrative inventory
 
 Configure a revocable WordPress Application Password for an account with the required permissions.
