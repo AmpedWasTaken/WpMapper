@@ -28,7 +28,7 @@ func decodeJSONResponse(contentType string, body []byte, dest any) error {
 		strings.HasPrefix(http.DetectContentType(body), "text/html") {
 		return errors.New("HTML returned instead of API JSON")
 	}
-	if mediaType != "application/json" && !(strings.HasPrefix(mediaType, "application/") && strings.HasSuffix(mediaType, "+json")) {
+	if !jsonMedia(mediaType) {
 		return errors.New("unexpected API response Content-Type")
 	}
 	if err := json.Unmarshal(body, dest); err != nil {

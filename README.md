@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/AmpedWasTaken/WpMapper/actions/workflows/ci.yml"><img src="https://github.com/AmpedWasTaken/WpMapper/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-  <img src="https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.22+">
+  <img src="https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.26+">
   <img src="https://img.shields.io/badge/status-early%20development-blue" alt="Early development">
 </p>
 
@@ -18,97 +18,85 @@
 
 ## Overview
 
-WpMapper is a small WordPress inventory and HTTPS configuration review utility for security professionals, application security engineers and site owners conducting authorized assessments.
-
-Its goal is straightforward: collect clearly defined observations, report them consistently, and make gaps in coverage visible. It does not label missing headers, inaccessible APIs or unknown component versions as confirmed vulnerabilities.
-
-- **Simple:** one executable, one installation URL.
-- **Portable:** written in Go with no third-party runtime dependencies.
-- **Predictable:** read-only requests, bounded API response bodies, request timeouts and no automatic redirect following.
-- **Transparent:** explicit coverage, original component version strings and clear limitations.
-- **Automation-friendly:** terminal tables and structured JSON.
+WpMapper inspects the HTTPS response from a WordPress installation URL and can compare page assets with an authenticated component inventory. It ships as a single Go executable for Windows, Linux and macOS.
 
 ## Quick start
 
-Build from source with Go 1.22 or later:
+Build with Go 1.26 or later.
 
 ```sh
 go build -o wpmapper .
-./wpmapper -url https://wordpress.example
+./wpmapper -url https://wordpress.example/
+./wpmapper -url https://wordpress.example/ -format json
 ```
 
-On Windows, build with `go build -o wpmapper.exe .` and run the executable from PowerShell.
-
-The default public check sends a single HTTPS HEAD request to the supplied URL. No account or API key is required for this check.
+On Windows, build with `go build -o wpmapper.exe .`. Public mode sends one GET to the supplied URL. The client verifies TLS, uses a 15-second request timeout and leaves redirects for the operator to review. A subdirectory installation should include its installation path.
 
 ## Capabilities
 
-| Capability | Public check | Authorized administrative inventory |
-|---|---|---|
-| HTTP response status | Yes | Yes |
-| Verified TLS and certificate expiry | Yes | Yes |
-| Security header presence | Yes | Yes |
-| Plugins and themes | Not available | Subject to API permissions |
-| Component versions and requirements | Not available | When returned by the API |
-| User API HEAD status | Not checked | Yes, no user list collected |
-| Inventory validation | Not applicable | Yes |
-| Terminal and JSON output | Yes | Yes |
+| Observation | Evidence |
+|---|---|
+| HTTPS, status and security header presence | Status, certificate expiry and headers from the page GET |
+| Script and stylesheet references | `script[src]` and `link[href]` with a `stylesheet` relation |
+| Document metadata | Named generator, application-name and description values, detected character encoding and comment count |
+| Plugin and theme inventory | Validated JSON from the authenticated WordPress REST API |
+| Installed versions, activation state and requirements | Fields returned for each inventory entry |
+| User API availability | Authenticated HEAD status on the users route |
 
-Header presence is an observation, not proof of correct policy enforcement. A HEAD status does not establish whether user data can be retrieved.
+The HTML tokenizer reads the response body directly. It decodes character sets and HTML entities, handles unclosed markup, skips template contents and resolves relative references against the first document base. Referenced files stay unfetched. Inline JavaScript, comment text and event handlers are never executed or saved.
 
 ## Reports
 
-```sh
-./wpmapper -url https://wordpress.example -format json
-```
+In JSON, `transport.page` identifies the source URL, method, HTTP status, media type, response kind and analysis status. Each observation records its element and attribute, the first decoded value, the first token position and the occurrence count. Equivalent resolved URLs for the same kind of reference share one observation. Metadata is deduplicated by name and value. The terminal prints the observations and their source.
 
-Use the default terminal table for a quick review or JSON for downstream reporting. Reports identify the mode, target, recorded observations, coverage and limitations.
+| Evidence state | Meaning |
+|---|---|
+| Confirmed | A validated authenticated inventory supplied the identifier, version or status. Each field has its own state. |
+| Inferred | A same-origin asset path matches the directory of one known inventory entry. |
+| Conflicting | Multiple known plugins share the asset directory. Attribution is ambiguous. |
+| Unknown | The inventory omitted a value or the asset has no matching inventory entry. |
 
-Illustrative public-mode output (synthetic data):
-
-```text
-WpMapper | https://wordpress.example
-Mode: public
-Coverage: [transport]
-
-HTTP status: 200
-TLS verified: true
-Certificate expiry: 2027-03-01T00:00:00Z
-Strict-Transport-Security: present
-Content-Security-Policy: not observed
-```
-
-The example is intentionally abbreviated. No vulnerability or installation identity is established by this result.
+For example, the WordPress lab plugin serves `example.js?ver=44` and reports installed version `1.4.0-rc.2`. JSON stores `44` in the observation’s `asset_version_labels` and `1.4.0-rc.2` in the plugin inventory’s `version`. A cached reference can also point to an inactive component. Each successful inventory collection includes its request URL in `inventory_sources`.
 
 ## Authorized administrative inventory
 
-For installations you administer, configure a revocable WordPress Application Password with the required permissions. Set these environment variables locally:
+Configure a revocable WordPress Application Password for an account with the required permissions.
 
-| Variable | Purpose |
+| Environment variable | Purpose |
 |---|---|
-| WPMAPPER_AUTH_URL | Exact HTTPS installation URL |
-| WPMAPPER_USER | Authorized account name |
-| WPMAPPER_APP_PASSWORD | Application Password |
+| `WPMAPPER_AUTH_URL` | Exact HTTPS installation URL |
+| `WPMAPPER_USER` | WordPress account name |
+| `WPMAPPER_APP_PASSWORD` | Application Password |
 
-The same CLI command selects the extended inventory automatically when the installation URL matches the configured URL. Credentials are not sent to other targets and are not included in reports. Keep inventory reports confidential.
-
-Invalid or duplicate component identifiers cause the corresponding inventory to be rejected rather than presented as complete. Missing values are displayed as unknown in the terminal. Version strings, including pre-release suffixes, are preserved.
+Run the same CLI command. Credentials go to the REST routes for the configured installation. The page GET remains anonymous. Invalid or duplicate inventory identifiers cause the affected collection to be rejected. Check `coverage` and `limitations` before interpreting an empty list. Reports can include sensitive asset query strings and administrative inventory.
 
 ## Limitations
 
-WpMapper is in early development. Public mode currently reviews transport and header presence only. It does not confirm WordPress identity, discover plugins or themes without credentials, enumerate users or hidden endpoints, tokenize remote HTML, determine core versions or validate exploits. Administrative inventory depends on WordPress REST API access and permissions.
-
-The project has local HTTP fixtures and cross-platform CI, but live WordPress integration and comparative scanner accuracy have not been established. Consult the CI status before relying on a build.
+- Coverage is one response. Public HTML provides document observations. Plugin and theme attribution uses a validated inventory and the standard same-origin installation directories. CDN URLs, custom content directories and single-file plugins without a dedicated asset directory can remain unattributed.
+- The parser accepts `text/html` and recognizable HTML with a missing media type. JSON, redirects, HTTP errors, partial content and unsupported formats are skipped. A server can return a login or error page with HTTP 200. Its observations describe that page.
+- A page body is limited to 2 MiB after HTTP decompression and 6 MiB after character decoding. An oversized body is skipped. HTML tokens are limited to 128 KiB, reported values to 2,048 bytes and unique observations to 256. Token and observation limits mark analysis as partial. Administrative API responses retain their separate 8 MiB limit.
+- Generator metadata and asset labels are publisher-controlled. Installed core versions, vulnerability status and the completeness of an account’s inventory require independent evidence.
 
 ## Development
 
 ```sh
 go vet ./...
-go test ./...
+go test -count=1 -cover ./...
+go test -race ./...
 go build ./...
 ```
 
-CI is configured for Linux, Windows and macOS with an additional Go race-detector job. Contributions that improve correctness, accessibility, reporting, test coverage and safe handling of unexpected responses are welcome.
+CI runs vet, tests and a build on Linux, Windows and macOS, with a separate Linux race job.
+
+### Live WordPress regression
+
+The opt-in test exercises the CLI in both modes over HTTPS. Use a disposable loopback WordPress 6.8.3 installation with Twenty Twenty-Five 1.3 active, working REST routes and a TLS certificate trusted by Go. Copy `testdata/evidence-lab` into `wp-content/plugins/`, activate Evidence Lab, and set the three administrative environment variables above. Use a loopback IP in the installation URL. Then run the following command (POSIX shell).
+
+```sh
+WPMAPPER_TEST_WORDPRESS=1 go test -count=1 -v -run '^TestWordPressLab$' .
+```
+
+The test checks the plugin version and active theme version independently of their asset labels. The ordinary test suite uses local TLS fixtures and requires no WordPress installation.
 
 ## Responsible use
 

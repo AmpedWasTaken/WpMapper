@@ -36,3 +36,19 @@ func displayValue(value string) string {
 	}
 	return value
 }
+
+func fieldState(s string) string {
+	if strings.TrimSpace(safe(s)) == "" {
+		return "unknown"
+	}
+	return "confirmed"
+}
+
+func confirmedInventory(items []Component) []Component {
+	for i := range items {
+		items[i].IdentityState = "confirmed"
+		items[i].VersionState = fieldState(items[i].Version)
+		items[i].StatusState = fieldState(items[i].Status)
+	}
+	return items
+}
