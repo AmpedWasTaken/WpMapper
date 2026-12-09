@@ -12,6 +12,7 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+	"unicode"
 )
 
 type Component struct {
@@ -94,7 +95,7 @@ func audit(c *http.Client,base *url.URL,username,password string)(Report,error) 
 }
 
 func safe(s string) string {
-	return strings.Map(func(r rune) rune {if r<32 || (r>=127 && r<=159) {return ' '};return r},s)
+	return strings.Map(func(r rune) rune {if unicode.IsControl(r) || unicode.Is(unicode.Cf,r) || r=='\u2028' || r=='\u2029' {return ' '};return r},s)
 }
 
 func printReport(w io.Writer,r Report,format string)error {
