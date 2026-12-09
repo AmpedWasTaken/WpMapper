@@ -38,6 +38,8 @@ On Windows, build with `go build -o wpmapper.exe .`. Public mode sends one GET t
 |---|---|
 | HTTPS, status and security header presence | Status, certificate expiry and headers from the page GET |
 | Script and stylesheet references | `script[src]` and `link[href]` with a `stylesheet` relation |
+| Images and resource hints | `img[src]`, module preloads, and preloads for scripts, styles, fonts and images |
+| Must-use plugins and drop-ins | Optional administrator inventory, including files with no front-end assets |
 | Document metadata | Named generator, application-name and description values, detected character encoding and comment count |
 | Plugin and theme inventory | Validated JSON from the authenticated WordPress REST API |
 | Installed versions, activation state and requirements | Fields returned for each inventory entry |
@@ -70,11 +72,19 @@ Configure a revocable WordPress Application Password for an account with the req
 
 Run the same CLI command. Credentials go to the REST routes for the configured installation. The page GET remains anonymous. Invalid or duplicate inventory identifiers cause the affected collection to be rejected. Check `coverage` and `limitations` before interpreting an empty list. Reports can include sensitive asset query strings and administrative inventory.
 
+### Must-use plugins and drop-ins
+
+On a site you administer, copy [wpmapper-inventory](wordpress/wpmapper-inventory/) to `wp-content/plugins/` and activate **WpMapper Extended Inventory**. Run the usual authenticated CLI command. The helper adds an explicitly requested field to the existing current-user REST response. On single-site WordPress it requires `manage_options`. On multisite it requires `manage_network_plugins`.
+
+The JSON report lists the files separately under `must_use_plugins` and `drop_ins`. The table shows their file names and declared versions. A missing version or runtime activation state is shown as unknown. Each successful collection has a coverage entry, including an empty collection. Without the helper or the necessary permissions, coverage is limited to the standard inventory.
+
+The must-use list covers top-level files recognized by WordPress. A loader that includes additional code from subdirectories produces one inventory entry for the loader. Drop-ins cover the special files recognized by that WordPress installation.
+
 ## Limitations
 
 - Coverage is one response. Public HTML provides document observations. Plugin and theme attribution uses a validated inventory and the standard same-origin installation directories. CDN URLs, custom content directories and single-file plugins without a dedicated asset directory can remain unattributed.
 - The parser accepts `text/html` and recognizable HTML with a missing media type. JSON, redirects, HTTP errors, partial content and unsupported formats are skipped. A server can return a login or error page with HTTP 200. Its observations describe that page.
-- A page body is limited to 2 MiB after HTTP decompression and 6 MiB after character decoding. An oversized body is skipped. HTML tokens are limited to 128 KiB, reported values to 2,048 bytes and unique observations to 256. Token and observation limits mark analysis as partial. Administrative API responses retain their separate 8 MiB limit.
+- A page body is limited to 2 MiB after HTTP decompression and 6 MiB after character decoding. An oversized body is skipped. HTML tokens are limited to 128 KiB, reported values to 2,048 bytes and script, stylesheet and metadata observations to 256 unique entries. Images and preload hints share a separate allowance of 64, so an image-heavy page retains room for scripts and styles. Token and observation limits mark analysis as partial. Administrative API responses retain their separate 8 MiB limit.
 - Generator metadata and asset labels are publisher-controlled. Installed core versions, vulnerability status and the completeness of an account’s inventory require independent evidence.
 
 ## Development
@@ -96,7 +106,7 @@ The opt-in test exercises the CLI in both modes over HTTPS. Use a disposable loo
 WPMAPPER_TEST_WORDPRESS=1 go test -count=1 -v -run '^TestWordPressLab$' .
 ```
 
-The test checks the plugin version and active theme version independently of their asset labels. The ordinary test suite uses local TLS fixtures and requires no WordPress installation.
+The test checks the plugin version and active theme version independently of their asset labels. To include the extended inventory in the live test, activate the helper on the disposable site, copy the files from `testdata/extended/` into the corresponding locations under `wp-content/`, and also set `WPMAPPER_TEST_EXTENDED=1`. The assertions check both file versions and their authenticated provenance. The ordinary test suite uses local TLS fixtures and requires no WordPress installation.
 
 ## Responsible use
 

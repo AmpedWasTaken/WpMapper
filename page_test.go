@@ -160,3 +160,38 @@ func TestUnsupportedBasePreservesOnlyRelativeLiterals(t *testing.T) {
 		t.Fatalf("unexpected base resolution %+v", p)
 	}
 }
+
+func TestPluginMediaReferences(t *testing.T) {
+	const markup = `<img loading=lazy src="/blog/wp-content/plugins/gallery/image.png">
+	<img src="/blog/wp-content/plugins/gallery/image.png">
+	<link rel="alternate PreLoad" as=FONT href="/blog/wp-content/plugins/gallery/font.woff2">
+	<link rel="ModulePreload" href="/blog/wp-content/plugins/gallery/module.js">
+	<script src="/blog/wp-content/plugins/gallery/module.js"></script>
+	<link rel=preload as=fetch href="ignore"><template><img src="inert"></template>
+	<link rel=preload as=script href="a"><link rel=preload as=style href="b"><link rel=preload as=image href="c">`
+	p := pageResult([]byte(markup), "text/html", 200)
+	u, _ := targetURL("https://example.test/blog")
+	correlateInventory(&p, u, Report{Plugins: []Component{{Plugin: "gallery/main", Status: "inactive"}}})
+	want := []string{"image", "preload_font", "modulepreload", "script", "preload_script", "preload_style", "preload_image"}
+	if len(p.Observations) != len(want) || p.Observations[0].Occurrences != 2 {
+		t.Fatalf("%+v", p.Observations)
+	}
+	for i, kind := range want {
+		o := p.Observations[i]
+		if o.Kind != kind || (i < 4 && (o.Association.Component != "gallery/main" || o.Association.State != "inferred")) {
+			t.Errorf("observation %d: %+v", i, o)
+		}
+	}
+}
+
+func TestMediaLimitReservesScriptCoverage(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i <= maxMediaObservations; i++ {
+		fmt.Fprintf(&b, "<img src='/%d'>", i)
+	}
+	b.WriteString("<script src='keep.js'></script><img src='/0'>")
+	p := pageResult([]byte(b.String()), "text/html", 200)
+	if p.Analysis != "partial" || len(p.Observations) != maxMediaObservations+1 || p.Observations[maxMediaObservations].Value != "keep.js" || p.Observations[0].Occurrences != 2 {
+		t.Fatal("media crowded out script evidence")
+	}
+}

@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	maxTokenBytes   = 128 << 10
-	maxValueBytes   = 2048
-	maxObservations = 256
+	maxTokenBytes        = 128 << 10
+	maxValueBytes        = 2048
+	maxObservations      = 256
+	maxMediaObservations = 64
 )
 
 func tokenizer(r io.Reader) *html.Tokenizer {
@@ -108,7 +109,7 @@ func attributes(z *html.Tokenizer, more bool) map[string]string {
 		var key, val []byte
 		key, val, more = z.TagAttr()
 		switch k := string(key); k {
-		case "name", "content", "rel", "href", "src":
+		case "name", "content", "rel", "href", "src", "as":
 			if _, seen := attrs[k]; !seen {
 				attrs[k] = strings.Trim(string(val), " \t\n\f\r")
 			}
@@ -121,11 +122,12 @@ func htmlObservation(tag string, attrs map[string]string) Observation {
 	switch tag {
 	case "script":
 		return Observation{Kind: "script", Element: tag, Attribute: "src", Value: attrs["src"]}
+	case "img":
+		return Observation{Kind: "image", Element: tag, Attribute: "src", Value: attrs["src"]}
 	case "link":
-		for _, rel := range strings.FieldsFunc(attrs["rel"], func(r rune) bool { return strings.ContainsRune(" \t\n\f\r", r) }) {
-			if strings.EqualFold(rel, "stylesheet") {
-				return Observation{Kind: "stylesheet", Element: tag, Attribute: "href", Value: attrs["href"]}
-			}
+		kind := linkReferenceKind(attrs["rel"], attrs["as"])
+		if kind != "" {
+			return Observation{Kind: kind, Element: tag, Attribute: "href", Value: attrs["href"]}
 		}
 	case "meta":
 		switch name := strings.ToLower(attrs["name"]); name {
@@ -136,9 +138,26 @@ func htmlObservation(tag string, attrs map[string]string) Observation {
 	return Observation{}
 }
 
+// Keep hints distinct from loaded scripts and styles in evidence and deduplication.
+func linkReferenceKind(rel, as string) string {
+	rels := strings.FieldsFunc(strings.ToLower(rel), func(r rune) bool { return strings.ContainsRune(" \t\n\f\r", r) })
+	switch {
+	case slices.Contains(rels, "stylesheet"):
+		return "stylesheet"
+	case slices.Contains(rels, "modulepreload"):
+		return "modulepreload"
+	case slices.Contains(rels, "preload"):
+		switch as = strings.ToLower(as); as {
+		case "image", "font", "script", "style":
+			return "preload_" + as
+		}
+	}
+	return ""
+}
+
 type observationKey struct{ kind, name, value string }
 
-func (p *PageAnalysis) record(o Observation, base *url.URL, token int, seen map[observationKey]int) {
+func (p *PageAnalysis) record(o Observation, base *url.URL, token int, seen map[observationKey]int, limit int) {
 	if o.Value == "" {
 		return
 	}
@@ -170,7 +189,7 @@ func (p *PageAnalysis) record(o Observation, base *url.URL, token int, seen map[
 		p.Observations[i].Occurrences++
 		return
 	}
-	if len(seen) == maxObservations {
+	if len(seen) == limit {
 		p.Analysis = "partial"
 		return
 	}
@@ -182,10 +201,17 @@ func (p *PageAnalysis) record(o Observation, base *url.URL, token int, seen map[
 func tokenize(r io.Reader, base *url.URL, p *PageAnalysis) {
 	p.Analysis = "complete"
 	seen := make(map[observationKey]int)
+	media := make(map[observationKey]int)
 	comments, err := walkHTML(r, func(i int, tag string, z *html.Tokenizer, more bool) bool {
 		switch tag {
-		case "meta", "link", "script":
-			p.record(htmlObservation(tag, attributes(z, more)), base, i, seen)
+		case "meta", "link", "script", "img":
+			o := htmlObservation(tag, attributes(z, more))
+			switch o.Kind {
+			case "script", "stylesheet", "metadata":
+				p.record(o, base, i, seen, maxObservations)
+			default:
+				p.record(o, base, i, media, maxMediaObservations)
+			}
 		}
 		return false
 	})
