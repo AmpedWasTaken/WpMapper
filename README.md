@@ -39,4 +39,18 @@ The report lists component name, version, status and available update informatio
 - Human-readable table and JSON report
 - No external dependencies or API keys
 
-Future work: local inventory comparison, administrator-provided configuration reports and evidence metadata.
+## Compare inventories
+
+Save JSON snapshots at two points in time, then compare them:
+
+```sh
+wpmapper -plugins plugins.json -themes themes.json -format json > before.json
+# After maintenance, export the inventories again.
+wpmapper -plugins plugins.json -themes themes.json -format json > after.json
+wpmapper diff -before before.json -after after.json
+wpmapper diff -before before.json -after after.json -format json
+```
+
+The comparison reports added and removed components, version changes, status changes, and update information changes. Only groups explicitly imported in both reports are compared. An omitted inventory is not interpreted as an empty inventory. Older reports without coverage metadata must be regenerated.
+
+Future work: administrator-provided configuration reports and evidence metadata.
