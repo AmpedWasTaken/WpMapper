@@ -25,6 +25,7 @@ type Component struct {
 
 type Report struct {
 	Target string `json:"target"`
+	Transport *TransportReport `json:"transport,omitempty"`
 	Plugins []Component `json:"plugins"`
 	Themes []Component `json:"themes"`
 	Coverage []string `json:"coverage"`
@@ -96,6 +97,7 @@ func printReport(w io.Writer,r Report,format string)error {
 	if format=="json" {e:=json.NewEncoder(w);e.SetIndent("","  ");return e.Encode(r)}
 	t:=tabwriter.NewWriter(w,0,4,2,' ',0)
 	fmt.Fprintf(t,"WpMapper | %s\nCoverage: %v\n\n",safe(r.Target),r.Coverage)
+	if r.Transport!=nil { printTransport(t,*r.Transport) }
 	fmt.Fprintln(t,"TYPE\tCOMPONENT\tVERSION\tSTATUS\tMIN WP\tMIN PHP")
 	for _,group:=range []struct{name string;list []Component}{{"plugin",r.Plugins},{"theme",r.Themes}} {
 		for _,x:=range group.list {
@@ -111,12 +113,24 @@ func run(args []string,out,errOut io.Writer)error {
 	fs:=flag.NewFlagSet("wpmapper",flag.ContinueOnError);fs.SetOutput(errOut)
 	target:=fs.String("url","","HTTPS WordPress installation URL")
 	format:=fs.String("format","table","table or json")
+	mode:=fs.String("mode","public","public or authenticated")
 	if err:=fs.Parse(args);err!=nil{return err}
 	if fs.NArg()!=0 || *target=="" {return errors.New("provide -url")}
 	if *format!="table" && *format!="json" {return errors.New("format must be table or json")}
 	base,err:=targetURL(*target);if err!=nil{return err}
-	r,err:=audit(client(),base,os.Getenv("WPMAPPER_USER"),os.Getenv("WPMAPPER_APP_PASSWORD"))
-	if err!=nil{return err}
+	if *mode!="public" && *mode!="authenticated" {return errors.New("mode must be public or authenticated")}
+	c:=client()
+	r:=Report{Target:base.String(),Plugins:[]Component{},Themes:[]Component{},Coverage:[]string{},Limitations:[]string{}}
+	if *mode=="authenticated" {
+		r,err=audit(c,base,os.Getenv("WPMAPPER_USER"),os.Getenv("WPMAPPER_APP_PASSWORD"))
+		if err!=nil{return err}
+	} else {
+		r.Limitations=append(r.Limitations,"Public mode checks transport configuration only; WordPress identity, core, plugins and themes are not verified.")
+	}
+	transport,err:=inspectTransport(c,base)
+	if err!=nil {r.Limitations=append(r.Limitations,"HTTPS configuration check unavailable.")
+	} else {r.Transport=&transport;r.Coverage=append(r.Coverage,"transport")}
+	if len(r.Coverage)==0 {return errors.New("no audit data available")}
 	return printReport(out,r,*format)
 }
 

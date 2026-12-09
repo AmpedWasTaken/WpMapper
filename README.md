@@ -1,27 +1,50 @@
-# WpMapper
+<p align="center">
+  <img src="assets/banner.svg" alt="WpMapper — WordPress inventory and HTTPS audit toolkit" width="100%">
+</p>
+<p align="center"><img src="https://s.w.org/style/images/about/WordPress-logotype-wmark.png?0=" width="64" alt="WordPress logo"></p>
+<p align="center"><strong>Inspect HTTPS configuration and inventory WordPress components using a single CLI.</strong></p>
 
-URL-based, authenticated WordPress inventory audit for site administrators.
+## Features
 
-## Build
+| Feature | Public mode | Authenticated mode |
+|---|---|---|
+| HTTPS status and certificate expiry | Yes | Yes |
+| Security header presence | Yes | Yes |
+| Plugin and theme inventory | No | Yes, subject to API permissions |
+| Component versions and requirements | No | When exposed by the API |
+| JSON and terminal reports | Yes | Yes |
 
-Go 1.22 or later:
+## Quick start
+
+Requires Go 1.22 or later.
 
 ```sh
 go build -o wpmapper .
-go test ./...
+wpmapper -url https://wordpress.example
 ```
 
-## Usage
+Public mode sends one HTTPS HEAD request to the supplied URL. It does not require credentials, query the REST API, follow redirects or crawl the site. Missing headers are observations, not confirmed vulnerabilities. It does not confirm that a site runs WordPress.
 
-Create a revocable WordPress Application Password for an account permitted to inspect plugins and themes. Set the environment variables `WPMAPPER_USER` and `WPMAPPER_APP_PASSWORD` locally. Do not commit credentials.
+## Authenticated inventory
+
+For a WordPress installation you administer, create a revocable Application Password with appropriate permissions. Set `WPMAPPER_USER` and `WPMAPPER_APP_PASSWORD` in your local environment.
 
 ```sh
-wpmapper -url https://wordpress.example
-wpmapper -url https://wordpress.example -format json
+wpmapper -url https://wordpress.example -mode authenticated
+wpmapper -url https://wordpress.example -mode authenticated -format json
 ```
 
-The URL may include a WordPress installation subdirectory.
+The authenticated mode verifies identity using the official API, requests plugin and theme inventory, and checks HTTPS configuration. Restricted inventories are reported as unavailable. Credentials are never included in the report.
 
-The tool verifies authentication and reads official REST inventory endpoints using HTTPS GET requests. It reports plugins, themes, versions, activation status and minimum runtime requirements when exposed by the API. Missing access is reported explicitly, not treated as an empty inventory.
+## Limitations
 
-No redirects are followed; credentials are not included in reports. This version does not support unauthenticated component discovery, hidden endpoint probing, exploit testing, or WordPress core version detection. A real WordPress integration test is still needed. The older offline inventory and diff commands are removed.
+This is an inventory and configuration review utility, not an exploit scanner. Public mode does not enumerate components or hidden endpoints. Core version detection is not implemented. Authenticated results depend on account permissions and REST API availability. No live WordPress integration test has yet been performed.
+
+## Development
+
+```sh
+go test ./...
+go vet ./...
+```
+
+WpMapper is an independent project, not affiliated with WordPress. The WordPress logo is from the [official logo resources](https://wordpress.org/about/logos/).
