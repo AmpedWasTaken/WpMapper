@@ -6,124 +6,122 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
+	"net/url"
 	"os"
-	"sort"
 	"strings"
 	"text/tabwriter"
+	"time"
 )
 
 type Component struct {
-	Name string `json:"name"`
-	Version string `json:"version"`
-	Status string `json:"status"`
-	Update string `json:"update"`
-	UpdateVersion string `json:"update_version,omitempty"`
+	Plugin string `json:"plugin,omitempty"`
+	Stylesheet string `json:"stylesheet,omitempty"`
+	Version string `json:"version,omitempty"`
+	Status string `json:"status,omitempty"`
+	RequiresWP string `json:"requires_wp,omitempty"`
+	RequiresPHP string `json:"requires_php,omitempty"`
 }
 
 type Report struct {
-	Core string `json:"core_version"`
-	Coverage []string `json:"coverage"`
+	Target string `json:"target"`
 	Plugins []Component `json:"plugins"`
 	Themes []Component `json:"themes"`
+	Coverage []string `json:"coverage"`
+	Limitations []string `json:"limitations"`
 }
 
-func components(r io.Reader) ([]Component, error) {
-	var list []Component
-	d := json.NewDecoder(r)
-	if err := d.Decode(&list); err != nil {
-		return nil, err
+func targetURL(raw string) (*url.URL,error) {
+	u,err:=url.Parse(raw)
+	if err!=nil || u.Scheme!="https" || u.Hostname()=="" || u.User!=nil || u.RawQuery!="" || u.Fragment!="" || u.ForceQuery {
+		return nil,errors.New("target must be an HTTPS WordPress installation URL without credentials, query or fragment")
 	}
-	if list == nil {
-		return nil, errors.New("expected a JSON array")
-	}
-	var extra any
-	if err := d.Decode(&extra); err != io.EOF {
-		return nil, errors.New("unexpected trailing data")
-	}
-	seen := map[string]bool{}
-	for i := range list {
-		c := &list[i]
-		c.Name = strings.TrimSpace(c.Name)
-		if c.Name == "" || seen[c.Name] {
-			return nil, fmt.Errorf("missing or duplicate component name: %q", c.Name)
-		}
-		seen[c.Name] = true
-		if c.Version == "" { c.Version = "unknown" }
-		if c.Status == "" { c.Status = "unknown" }
-		if c.Update == "" { c.Update = "unknown" }
-	}
-	sort.Slice(list, func(i,j int) bool { return list[i].Name < list[j].Name })
-	return list, nil
+	return u,nil
 }
 
-func readComponents(path string) ([]Component, error) {
-	if path == "" { return []Component{}, nil }
-	f, err := os.Open(path)
-	if err != nil { return nil, err }
-	defer f.Close()
-	return components(f)
+func client() *http.Client {
+	return &http.Client{Timeout:15*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
+}
+
+func readAPI(c *http.Client,base *url.URL,username,password,route string,query url.Values,dest any) error {
+	u:=*base
+	u.Path=strings.TrimRight(base.Path,"/")+"/wp-json/wp/v2/"+route
+	u.RawPath=""
+	u.RawQuery=query.Encode()
+	req,err:=http.NewRequest(http.MethodGet,u.String(),nil)
+	if err!=nil {return errors.New("could not construct request")}
+	req.SetBasicAuth(username,password)
+	req.Header.Set("Accept","application/json")
+	req.Header.Set("User-Agent","WpMapper/0.1")
+	resp,err:=c.Do(req)
+	if err!=nil {return errors.New("HTTPS request failed")}
+	defer resp.Body.Close()
+	if resp.StatusCode!=http.StatusOK {return fmt.Errorf("HTTP %d",resp.StatusCode)}
+	const maxBytes=8<<20
+	body,err:=io.ReadAll(io.LimitReader(resp.Body,maxBytes+1))
+	if err!=nil || len(body)>maxBytes {return errors.New("response unreadable or exceeds 8 MiB")}
+	if err=json.Unmarshal(body,dest);err!=nil {return errors.New("unexpected REST response")}
+	return nil
+}
+
+func audit(c *http.Client,base *url.URL,username,password string)(Report,error) {
+	r:=Report{Target:base.String(),Plugins:[]Component{},Themes:[]Component{},Coverage:[]string{},Limitations:[]string{"Core version is not reported by this inventory API.","Results are limited to components exposed to the authenticated account."}}
+	var identity struct {ID int `json:"id"`}
+	if username=="" || password=="" {return r,errors.New("WordPress application credentials are required")}
+	if err:=readAPI(c,base,username,password,"users/me",url.Values{"_fields":{"id"}},&identity);err!=nil || identity.ID<=0 {
+		return r,errors.New("WordPress authentication could not be verified")
+	}
+	var plugins []Component
+	if err:=readAPI(c,base,username,password,"plugins",url.Values{"context":{"edit"},"_fields":{"plugin,version,status,requires_wp,requires_php"}},&plugins);err!=nil || plugins==nil {
+		r.Limitations=append(r.Limitations,"Plugin inventory unavailable or insufficient permissions.")
+	} else {
+		r.Plugins=plugins
+		r.Coverage=append(r.Coverage,"plugins")
+	}
+	var themes []Component
+	if err:=readAPI(c,base,username,password,"themes",url.Values{"status[]":{"active","inactive"},"_fields":{"stylesheet,version,status,requires_wp,requires_php"}},&themes);err!=nil || themes==nil {
+		r.Limitations=append(r.Limitations,"Theme inventory unavailable or insufficient permissions.")
+	} else {
+		r.Themes=themes
+		r.Coverage=append(r.Coverage,"themes")
+	}
+	return r,nil
 }
 
 func safe(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r < 32 || (r >= 127 && r <= 159) { return ' ' }
-		return r
-	}, s)
+	return strings.Map(func(r rune) rune {if r<32 || (r>=127 && r<=159) {return ' '};return r},s)
 }
 
-func writeReport(w io.Writer, report Report, format string) error {
-	switch format {
-	case "json":
-		e := json.NewEncoder(w)
-		e.SetIndent("", "  ")
-		return e.Encode(report)
-	case "table":
-		t := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-		fmt.Fprintf(t, "WpMapper | Core: %s\n\n", safe(report.Core))
-		fmt.Fprintf(t, "Coverage: %v\n", report.Coverage)
-		fmt.Fprintln(t, "TYPE\tNAME\tVERSION\tSTATUS\tUPDATE\tNEW VERSION")
-		for _, group := range []struct{ name string; items []Component }{{"plugin", report.Plugins},{"theme", report.Themes}} {
-			for _, c := range group.items {
-				fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\t%s\n", group.name, safe(c.Name),safe(c.Version),safe(c.Status),safe(c.Update),safe(c.UpdateVersion))
-			}
+func printReport(w io.Writer,r Report,format string)error {
+	if format=="json" {e:=json.NewEncoder(w);e.SetIndent("","  ");return e.Encode(r)}
+	t:=tabwriter.NewWriter(w,0,4,2,' ',0)
+	fmt.Fprintf(t,"WpMapper | %s\nCoverage: %v\n\n",safe(r.Target),r.Coverage)
+	fmt.Fprintln(t,"TYPE\tCOMPONENT\tVERSION\tSTATUS\tMIN WP\tMIN PHP")
+	for _,group:=range []struct{name string;list []Component}{{"plugin",r.Plugins},{"theme",r.Themes}} {
+		for _,x:=range group.list {
+			name:=x.Plugin;if group.name=="theme"{name=x.Stylesheet}
+			fmt.Fprintf(t,"%s\t%s\t%s\t%s\t%s\t%s\n",group.name,safe(name),safe(x.Version),safe(x.Status),safe(x.RequiresWP),safe(x.RequiresPHP))
 		}
-		fmt.Fprintln(t, "\nUpdate availability is not proof of a vulnerability.")
-		return t.Flush()
-	default:
-		return fmt.Errorf("unsupported format %q", format)
 	}
+	for _,s:=range r.Limitations {fmt.Fprintln(t,s)}
+	return t.Flush()
 }
 
-func run(args []string, out, errOut io.Writer) error {
-	if len(args)>0 && args[0]=="diff" { return runDiff(args[1:],out,errOut) }
-	fs := flag.NewFlagSet("wpmapper", flag.ContinueOnError)
-	fs.SetOutput(errOut)
-	plugins := fs.String("plugins", "", "WP-CLI plugin JSON export")
-	themes := fs.String("themes", "", "WP-CLI theme JSON export")
-	core := fs.String("core", "", "WP-CLI core version text export")
-	format := fs.String("format", "table", "table or json")
-	if err := fs.Parse(args); err != nil { return err }
-	if fs.NArg() != 0 { return errors.New("unexpected positional arguments") }
-	if *plugins == "" && *themes == "" && *core == "" { return errors.New("provide at least one local inventory export") }
-	if *format != "table" && *format != "json" { return errors.New("format must be table or json") }
-	p, err := readComponents(*plugins)
-	if err != nil { return fmt.Errorf("plugins: %w", err) }
-	t, err := readComponents(*themes)
-	if err != nil { return fmt.Errorf("themes: %w", err) }
-	report := Report{Core:"unknown", Plugins:p, Themes:t, Coverage: []string{}}
-	if *plugins != "" { report.Coverage = append(report.Coverage,"plugins") }
-	if *themes != "" { report.Coverage = append(report.Coverage,"themes") }
-	if *core != "" {
-		b, err := os.ReadFile(*core)
-		if err != nil { return fmt.Errorf("core: %w", err) }
-		if v := strings.TrimSpace(string(b)); v != "" { report.Core = v; report.Coverage = append(report.Coverage,"core") }
-	}
-	return writeReport(out, report, *format)
+func run(args []string,out,errOut io.Writer)error {
+	fs:=flag.NewFlagSet("wpmapper",flag.ContinueOnError);fs.SetOutput(errOut)
+	target:=fs.String("url","","HTTPS WordPress installation URL")
+	format:=fs.String("format","table","table or json")
+	if err:=fs.Parse(args);err!=nil{return err}
+	if fs.NArg()!=0 || *target=="" {return errors.New("provide -url")}
+	if *format!="table" && *format!="json" {return errors.New("format must be table or json")}
+	base,err:=targetURL(*target);if err!=nil{return err}
+	r,err:=audit(client(),base,os.Getenv("WPMAPPER_USER"),os.Getenv("WPMAPPER_APP_PASSWORD"))
+	if err!=nil{return err}
+	return printReport(out,r,*format)
 }
 
-func main() {
-	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil && !errors.Is(err, flag.ErrHelp) {
-		fmt.Fprintln(os.Stderr, "wpmapper:", err)
-		os.Exit(1)
+func main(){
+	if err:=run(os.Args[1:],os.Stdout,os.Stderr);err!=nil && !errors.Is(err,flag.ErrHelp) {
+		fmt.Fprintln(os.Stderr,"wpmapper:",err);os.Exit(1)
 	}
 }

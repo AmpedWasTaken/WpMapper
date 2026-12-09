@@ -1,12 +1,10 @@
 # WpMapper
 
-Offline WordPress inventory and audit reporting for site owners and authorized assessments.
-
-WpMapper is a standalone Go CLI. It reads administrator-provided WordPress inventory exports and produces a reproducible report. It does not send network requests, execute PHP, or test remote endpoints.
+URL-based, authenticated WordPress inventory audit for site administrators.
 
 ## Build
 
-Requires Go 1.22 or later.
+Go 1.22 or later:
 
 ```sh
 go build -o wpmapper .
@@ -15,42 +13,15 @@ go test ./...
 
 ## Usage
 
-Export component inventories from a WordPress installation you administer using WP-CLI:
+Create a revocable WordPress Application Password for an account permitted to inspect plugins and themes. Set the environment variables `WPMAPPER_USER` and `WPMAPPER_APP_PASSWORD` locally. Do not commit credentials.
 
 ```sh
-wp plugin list --format=json > plugins.json
-wp theme list --format=json > themes.json
-wp core version > core.txt
+wpmapper -url https://wordpress.example
+wpmapper -url https://wordpress.example -format json
 ```
 
-Then run:
+The URL may include a WordPress installation subdirectory.
 
-```sh
-wpmapper -plugins plugins.json -themes themes.json -core core.txt
-wpmapper -plugins plugins.json -themes themes.json -format json
-```
+The tool verifies authentication and reads official REST inventory endpoints using HTTPS GET requests. It reports plugins, themes, versions, activation status and minimum runtime requirements when exposed by the API. Missing access is reported explicitly, not treated as an empty inventory.
 
-The report lists component name, version, status and available update information. Updates are observations, not proof of vulnerabilities. Missing information remains unknown.
-
-## Scope
-
-- Local inventory imports (no active remote scanning)
-- Deterministic output and input validation
-- Human-readable table and JSON report
-- No external dependencies or API keys
-
-## Compare inventories
-
-Save JSON snapshots at two points in time, then compare them:
-
-```sh
-wpmapper -plugins plugins.json -themes themes.json -format json > before.json
-# After maintenance, export the inventories again.
-wpmapper -plugins plugins.json -themes themes.json -format json > after.json
-wpmapper diff -before before.json -after after.json
-wpmapper diff -before before.json -after after.json -format json
-```
-
-The comparison reports added and removed components, version changes, status changes, and update information changes. Only groups explicitly imported in both reports are compared. An omitted inventory is not interpreted as an empty inventory. Older reports without coverage metadata must be regenerated.
-
-Future work: administrator-provided configuration reports and evidence metadata.
+No redirects are followed; credentials are not included in reports. This version does not support unauthenticated component discovery, hidden endpoint probing, exploit testing, or WordPress core version detection. A real WordPress integration test is still needed. The older offline inventory and diff commands are removed.
