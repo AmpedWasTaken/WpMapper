@@ -38,8 +38,11 @@ func displayValue(value string) string {
 }
 
 func fieldState(s string) string {
-	if strings.TrimSpace(safe(s)) == "" {
+	if strings.TrimSpace(s) == "" {
 		return "unknown"
+	}
+	if strings.TrimSpace(s) != s || safe(s) != s {
+		return "invalid"
 	}
 	return "confirmed"
 }

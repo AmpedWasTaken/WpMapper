@@ -47,6 +47,31 @@ On Windows, build with `go build -o wpmapper.exe .`. Public mode sends one GET t
 
 The HTML tokenizer reads the response body directly. It decodes character sets and HTML entities, handles unclosed markup, skips template contents and resolves relative references against the first document base. Referenced files stay unfetched. Inline JavaScript, comment text and event handlers are never executed or saved.
 
+## Supported component recognition
+
+There is no fixed list of named plugin signatures. The authenticated inventory is generic: it reports any component returned by the authorized WordPress administrative API, including custom and commercial components. Public HTML observations do not constitute an installed-component inventory.
+
+| Component type | HTML observations without credentials | Authenticated inventory |
+|---|---|---|
+| Standard plugins | Asset references only | Identity, version and status when returned |
+| Single-file plugins | Asset references only | Identity, version and status when returned |
+| Themes, including child themes | Asset references only | Identity, version and status when returned |
+| Must-use plugins | Asset references only | Top-level files with the optional administrative helper |
+| Drop-ins | Asset references only | Recognized files with the optional administrative helper |
+
+### Named regression fixtures
+
+The repository includes an opt-in local WordPress integration test for these known components:
+
+| Component | Type | Expected installed version |
+|---|---|---|
+| Evidence Lab | Test plugin | 1.4.0-rc.2 |
+| Twenty Twenty-Five | Theme | 1.3 |
+| wpmapper-test-loader.php | Must-use fixture | 3.1-rc.2 |
+| maintenance.php | Drop-in fixture | 2.4 |
+
+These are test fixtures, not a catalog of public HTML fingerprints. Running the local integration test is required to verify these expectations against a live installation.
+
 ## Reports
 
 In JSON, `transport.page` identifies the source URL, method, HTTP status, media type, response kind and analysis status. Each observation records its element and attribute, the first decoded value (with query strings and fragments removed for asset references in reports), the first token position and the occurrence count. Equivalent resolved URLs for the same kind of reference share one observation. Metadata is deduplicated by name and value. The terminal prints the observations and their source.
@@ -57,6 +82,7 @@ In JSON, `transport.page` identifies the source URL, method, HTTP status, media 
 | Inferred | A same-origin asset path matches the directory of one known inventory entry. |
 | Conflicting | Multiple known plugins share the asset directory. Attribution is ambiguous. |
 | Unknown | The inventory omitted a value or the asset has no matching inventory entry. |
+| Invalid | A nonempty inventory value contains surrounding whitespace or unsafe control characters; it is not confirmed. |
 
 For example, the WordPress lab plugin serves `example.js?ver=44` and reports installed version `1.4.0-rc.2`. JSON stores `44` in the observation’s `asset_version_labels` and `1.4.0-rc.2` in the plugin inventory’s `version`. A cached reference can also point to an inactive component. Each successful inventory collection includes its request URL in `inventory_sources`.
 
