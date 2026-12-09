@@ -27,11 +27,11 @@ Public mode sends one HTTPS HEAD request to the supplied URL. It does not requir
 
 ## Authenticated inventory
 
-For a WordPress installation you administer, create a revocable Application Password with appropriate permissions. Set `WPMAPPER_USER` and `WPMAPPER_APP_PASSWORD` in your local environment.
+For a WordPress installation you administer, create a revocable Application Password with appropriate permissions. Set `WPMAPPER_AUTH_URL` to the exact HTTPS installation URL, and set `WPMAPPER_USER` and `WPMAPPER_APP_PASSWORD` in your local environment. The CLI automatically selects authenticated inventory for that installation; no mode flag is needed. A different target uses public mode and does not receive those credentials.
 
 ```sh
-wpmapper -url https://wordpress.example -mode authenticated
-wpmapper -url https://wordpress.example -mode authenticated -format json
+wpmapper -url https://wordpress.example
+wpmapper -url https://wordpress.example -format json
 ```
 
 The authenticated mode verifies identity using the official API, requests plugin and theme inventory, and checks HTTPS configuration. It also records the authenticated user collection HEAD response status without fetching a user list. HEAD acceptance does not prove that user data can be read. Restricted inventories are reported as unavailable. Credentials are never included in the report.

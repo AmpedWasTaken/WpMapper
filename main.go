@@ -25,6 +25,7 @@ type Component struct {
 
 type Report struct {
 	Target string `json:"target"`
+	Mode string `json:"mode"`
 	Transport *TransportReport `json:"transport,omitempty"`
 	UserAPI *UserAPIObservation `json:"user_api,omitempty"`
 	Plugins []Component `json:"plugins"`
@@ -99,7 +100,7 @@ func safe(s string) string {
 func printReport(w io.Writer,r Report,format string)error {
 	if format=="json" {e:=json.NewEncoder(w);e.SetIndent("","  ");return e.Encode(r)}
 	t:=tabwriter.NewWriter(w,0,4,2,' ',0)
-	fmt.Fprintf(t,"WpMapper | %s\nCoverage: %v\n\n",safe(r.Target),r.Coverage)
+	fmt.Fprintf(t,"WpMapper | %s\nMode: %s\nCoverage: %v\n\n",safe(r.Target),r.Mode,r.Coverage)
 	if r.Transport!=nil { printTransport(t,*r.Transport) }
 	if r.UserAPI!=nil {fmt.Fprintf(t,"Authenticated user API HEAD: HTTP %d (%s)\n",r.UserAPI.Status,r.UserAPI.Interpretation)}
 	fmt.Fprintln(t,"TYPE\tCOMPONENT\tVERSION\tSTATUS\tMIN WP\tMIN PHP")
@@ -117,18 +118,20 @@ func run(args []string,out,errOut io.Writer)error {
 	fs:=flag.NewFlagSet("wpmapper",flag.ContinueOnError);fs.SetOutput(errOut)
 	target:=fs.String("url","","HTTPS WordPress installation URL")
 	format:=fs.String("format","table","table or json")
-	mode:=fs.String("mode","public","public or authenticated")
 	if err:=fs.Parse(args);err!=nil{return err}
 	if fs.NArg()!=0 || *target=="" {return errors.New("provide -url")}
 	if *format!="table" && *format!="json" {return errors.New("format must be table or json")}
 	base,err:=targetURL(*target);if err!=nil{return err}
-	if *mode!="public" && *mode!="authenticated" {return errors.New("mode must be public or authenticated")}
+	username,password,useAuth,err:=credentialsForTarget(base,os.Getenv("WPMAPPER_AUTH_URL"),os.Getenv("WPMAPPER_USER"),os.Getenv("WPMAPPER_APP_PASSWORD"))
+	if err!=nil{return err}
 	c:=client()
 	r:=Report{Target:base.String(),Plugins:[]Component{},Themes:[]Component{},Coverage:[]string{},Limitations:[]string{}}
-	if *mode=="authenticated" {
-		r,err=audit(c,base,os.Getenv("WPMAPPER_USER"),os.Getenv("WPMAPPER_APP_PASSWORD"))
+	if useAuth {
+		r,err=audit(c,base,username,password)
 		if err!=nil{return err}
+		r.Mode="authenticated"
 	} else {
+		r.Mode="public"
 		r.Limitations=append(r.Limitations,"Public mode checks transport configuration only; WordPress identity, core, plugins and themes are not verified.")
 	}
 	transport,err:=inspectTransport(c,base)
