@@ -138,6 +138,7 @@ func safe(s string) string {
 }
 
 func printReport(w io.Writer, r Report, format string) error {
+	r = reportForExport(r)
 	if format == "json" {
 		e := json.NewEncoder(w)
 		e.SetIndent("", "  ")

@@ -49,7 +49,7 @@ The HTML tokenizer reads the response body directly. It decodes character sets a
 
 ## Reports
 
-In JSON, `transport.page` identifies the source URL, method, HTTP status, media type, response kind and analysis status. Each observation records its element and attribute, the first decoded value, the first token position and the occurrence count. Equivalent resolved URLs for the same kind of reference share one observation. Metadata is deduplicated by name and value. The terminal prints the observations and their source.
+In JSON, `transport.page` identifies the source URL, method, HTTP status, media type, response kind and analysis status. Each observation records its element and attribute, the first decoded value (with query strings and fragments removed for asset references in reports), the first token position and the occurrence count. Equivalent resolved URLs for the same kind of reference share one observation. Metadata is deduplicated by name and value. The terminal prints the observations and their source.
 
 | Evidence state | Meaning |
 |---|---|
@@ -70,7 +70,7 @@ Configure a revocable WordPress Application Password for an account with the req
 | `WPMAPPER_USER` | WordPress account name |
 | `WPMAPPER_APP_PASSWORD` | Application Password |
 
-Run the same CLI command. Credentials go to the REST routes for the configured installation. The page GET remains anonymous. Invalid or duplicate inventory identifiers cause the affected collection to be rejected. Check `coverage` and `limitations` before interpreting an empty list. Reports can include sensitive asset query strings and administrative inventory.
+Run the same CLI command. Credentials go to the REST routes for the configured installation. The page GET remains anonymous. Invalid or duplicate inventory identifiers cause the affected collection to be rejected. Check `coverage` and `limitations` before interpreting an empty list. Exported asset references omit URL query strings and fragments by default. Explicit asset version labels, path segments, metadata and administrative inventory can still contain sensitive information; review reports before sharing.
 
 ### Must-use plugins and drop-ins
 
