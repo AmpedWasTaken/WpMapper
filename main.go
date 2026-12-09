@@ -22,6 +22,7 @@ type Component struct {
 
 type Report struct {
 	Core string `json:"core_version"`
+	Coverage []string `json:"coverage"`
 	Plugins []Component `json:"plugins"`
 	Themes []Component `json:"themes"`
 }
@@ -79,6 +80,7 @@ func writeReport(w io.Writer, report Report, format string) error {
 	case "table":
 		t := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 		fmt.Fprintf(t, "WpMapper | Core: %s\n\n", safe(report.Core))
+		fmt.Fprintf(t, "Coverage: %v\n", report.Coverage)
 		fmt.Fprintln(t, "TYPE\tNAME\tVERSION\tSTATUS\tUPDATE\tNEW VERSION")
 		for _, group := range []struct{ name string; items []Component }{{"plugin", report.Plugins},{"theme", report.Themes}} {
 			for _, c := range group.items {
@@ -93,6 +95,7 @@ func writeReport(w io.Writer, report Report, format string) error {
 }
 
 func run(args []string, out, errOut io.Writer) error {
+	if len(args)>0 && args[0]=="diff" { return runDiff(args[1:],out,errOut) }
 	fs := flag.NewFlagSet("wpmapper", flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	plugins := fs.String("plugins", "", "WP-CLI plugin JSON export")
@@ -107,11 +110,13 @@ func run(args []string, out, errOut io.Writer) error {
 	if err != nil { return fmt.Errorf("plugins: %w", err) }
 	t, err := readComponents(*themes)
 	if err != nil { return fmt.Errorf("themes: %w", err) }
-	report := Report{Core:"unknown", Plugins:p, Themes:t}
+	report := Report{Core:"unknown", Plugins:p, Themes:t, Coverage: []string{}}
+	if *plugins != "" { report.Coverage = append(report.Coverage,"plugins") }
+	if *themes != "" { report.Coverage = append(report.Coverage,"themes") }
 	if *core != "" {
 		b, err := os.ReadFile(*core)
 		if err != nil { return fmt.Errorf("core: %w", err) }
-		if v := strings.TrimSpace(string(b)); v != "" { report.Core = v }
+		if v := strings.TrimSpace(string(b)); v != "" { report.Core = v; report.Coverage = append(report.Coverage,"core") }
 	}
 	return writeReport(out, report, *format)
 }
