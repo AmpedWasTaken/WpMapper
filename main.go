@@ -28,6 +28,7 @@ type Component struct {
 }
 
 type Report struct {
+	ComponentInventoryStatus string `json:"component_inventory_status,omitempty"`
 	MustUsePlugins   []Component         `json:"must_use_plugins,omitempty"`
 	DropIns          []Component         `json:"drop_ins,omitempty"`
 	InventorySources map[string]string   `json:"inventory_sources,omitempty"`
@@ -139,6 +140,9 @@ func safe(s string) string {
 
 func printReport(w io.Writer, r Report, format string) error {
 	r = reportForExport(r)
+	if r.Mode == "public" {
+		r.ComponentInventoryStatus = "not_assessed"
+	}
 	if format == "json" {
 		e := json.NewEncoder(w)
 		e.SetIndent("", "  ")
@@ -161,17 +165,21 @@ func printReport(w io.Writer, r Report, format string) error {
 			fmt.Fprintf(t, "%s inventory (confirmed): %s\n", group, safe(source))
 		}
 	}
-	fmt.Fprintln(t, "TYPE\tCOMPONENT\tVERSION\tSTATUS\tMIN WP\tMIN PHP")
-	for _, group := range []struct {
-		name string
-		list []Component
-	}{{"plugin", r.Plugins}, {"must-use", r.MustUsePlugins}, {"drop-in", r.DropIns}, {"theme", r.Themes}} {
-		for _, x := range group.list {
-			name := x.Plugin
-			if group.name == "theme" {
-				name = x.Stylesheet
+	if r.Mode == "public" {
+		fmt.Fprintln(t, "\nInstalled plugin/theme inventory: not assessed (HTML references are not proof of installation).")
+	} else {
+		fmt.Fprintln(t, "TYPE\tCOMPONENT\tVERSION\tSTATUS\tMIN WP\tMIN PHP")
+		for _, group := range []struct {
+			name string
+			list []Component
+		}{{"plugin", r.Plugins}, {"must-use", r.MustUsePlugins}, {"drop-in", r.DropIns}, {"theme", r.Themes}} {
+			for _, x := range group.list {
+				name := x.Plugin
+				if group.name == "theme" {
+					name = x.Stylesheet
+				}
+				fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\t%s\n", group.name, safe(name), displayValue(x.Version), displayValue(x.Status), displayValue(x.RequiresWP), displayValue(x.RequiresPHP))
 			}
-			fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\t%s\n", group.name, safe(name), displayValue(x.Version), displayValue(x.Status), displayValue(x.RequiresWP), displayValue(x.RequiresPHP))
 		}
 	}
 	for _, s := range r.Limitations {

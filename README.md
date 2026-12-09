@@ -74,6 +74,8 @@ These are test fixtures, not a catalog of public HTML fingerprints. Running the 
 
 ## Reports
 
+Public reports explicitly mark installed component inventory as `not_assessed` (JSON: `component_inventory_status`). Empty plugin and theme arrays in this mode do not mean the installation has no plugins or themes. The terminal does not display an empty installed-component table in public mode.
+
 Interactive terminal reports feature an ASCII WordPress-inspired glitch emblem with a blue-to-white ANSI truecolor gradient. Redirected output and unsupported consoles use plain ASCII. Set `NO_COLOR=1` to disable color, or `CLICOLOR_FORCE=1` to request ANSI color explicitly in a compatible terminal. JSON output never includes the banner or terminal color codes.
 
 In JSON, `transport.page` identifies the source URL, method, HTTP status, media type, response kind and analysis status. Each observation records its element and attribute, the first decoded value (with query strings and fragments removed for asset references in reports), the first token position and the occurrence count. Equivalent resolved URLs for the same kind of reference share one observation. Metadata is deduplicated by name and value. The terminal prints the observations and their source.
