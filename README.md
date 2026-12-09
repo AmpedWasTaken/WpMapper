@@ -1,7 +1,6 @@
 <p align="center">
   <img src="assets/banner.svg" alt="WpMapper — WordPress inventory and HTTPS audit toolkit" width="100%">
 </p>
-<p align="center"><img src="https://s.w.org/style/images/about/WordPress-logotype-wmark.png?0=" width="64" alt="WordPress logo"></p>
 <p align="center"><strong>Inspect HTTPS configuration and inventory WordPress components using a single CLI.</strong></p>
 
 ## Features
@@ -11,6 +10,7 @@
 | HTTPS status and certificate expiry | Yes | Yes |
 | Security header presence | Yes | Yes |
 | Plugin and theme inventory | No | Yes, subject to API permissions |
+| User API HEAD status (no user list) | No | Yes |
 | Component versions and requirements | No | When exposed by the API |
 | JSON and terminal reports | Yes | Yes |
 
@@ -34,7 +34,7 @@ wpmapper -url https://wordpress.example -mode authenticated
 wpmapper -url https://wordpress.example -mode authenticated -format json
 ```
 
-The authenticated mode verifies identity using the official API, requests plugin and theme inventory, and checks HTTPS configuration. Restricted inventories are reported as unavailable. Credentials are never included in the report.
+The authenticated mode verifies identity using the official API, requests plugin and theme inventory, and checks HTTPS configuration. It also records the authenticated user collection HEAD response status without fetching a user list. HEAD acceptance does not prove that user data can be read. Restricted inventories are reported as unavailable. Credentials are never included in the report.
 
 ## Limitations
 
@@ -47,4 +47,4 @@ go test ./...
 go vet ./...
 ```
 
-WpMapper is an independent project, not affiliated with WordPress. The WordPress logo is from the [official logo resources](https://wordpress.org/about/logos/).
+WpMapper is an independent project, not affiliated with WordPress. The banner includes the WordPress mark from [Simple Icons](https://github.com/simple-icons/simple-icons/blob/develop/icons/wordpress.svg); see the [WordPress logo resources and trademark guidance](https://wordpress.org/about/logos/).

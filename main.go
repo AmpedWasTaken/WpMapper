@@ -26,6 +26,7 @@ type Component struct {
 type Report struct {
 	Target string `json:"target"`
 	Transport *TransportReport `json:"transport,omitempty"`
+	UserAPI *UserAPIObservation `json:"user_api,omitempty"`
 	Plugins []Component `json:"plugins"`
 	Themes []Component `json:"themes"`
 	Coverage []string `json:"coverage"`
@@ -72,6 +73,8 @@ func audit(c *http.Client,base *url.URL,username,password string)(Report,error) 
 	if err:=readAPI(c,base,username,password,"users/me",url.Values{"_fields":{"id"}},&identity);err!=nil || identity.ID<=0 {
 		return r,errors.New("WordPress authentication could not be verified")
 	}
+	userAPI,err:=inspectUserAPI(c,base,username,password)
+	if err!=nil {r.Limitations=append(r.Limitations,"Authenticated user API status unavailable.")} else {r.UserAPI=&userAPI;r.Coverage=append(r.Coverage,"user_api_status")}
 	var plugins []Component
 	if err:=readAPI(c,base,username,password,"plugins",url.Values{"context":{"edit"},"_fields":{"plugin,version,status,requires_wp,requires_php"}},&plugins);err!=nil || plugins==nil {
 		r.Limitations=append(r.Limitations,"Plugin inventory unavailable or insufficient permissions.")
@@ -98,6 +101,7 @@ func printReport(w io.Writer,r Report,format string)error {
 	t:=tabwriter.NewWriter(w,0,4,2,' ',0)
 	fmt.Fprintf(t,"WpMapper | %s\nCoverage: %v\n\n",safe(r.Target),r.Coverage)
 	if r.Transport!=nil { printTransport(t,*r.Transport) }
+	if r.UserAPI!=nil {fmt.Fprintf(t,"Authenticated user API HEAD: HTTP %d (%s)\n",r.UserAPI.Status,r.UserAPI.Interpretation)}
 	fmt.Fprintln(t,"TYPE\tCOMPONENT\tVERSION\tSTATUS\tMIN WP\tMIN PHP")
 	for _,group:=range []struct{name string;list []Component}{{"plugin",r.Plugins},{"theme",r.Themes}} {
 		for _,x:=range group.list {
