@@ -11,26 +11,26 @@ import (
 )
 
 type HeaderObservation struct {
-	Name    string `json:"name"`
-	Present bool   `json:"present"`
+	Name    string "json:\"name\""
+	Present bool   "json:\"present\""
 }
 type TransportReport struct {
-	Page              PageAnalysis        `json:"page"`
-	Status            int                 `json:"http_status"`
-	TLSVerified       bool                `json:"tls_verified"`
-	CertificateExpiry string              `json:"certificate_expiry,omitempty"`
-	Headers           []HeaderObservation `json:"headers"`
+	Page              PageAnalysis        "json:\"page\""
+	Status            int                 "json:\"http_status\""
+	TLSVerified       bool                "json:\"tls_verified\""
+	CertificateExpiry string              "json:\"certificate_expiry,omitempty\""
+	Headers           []HeaderObservation "json:\"headers\""
 }
 
-// inspectTransport checks only the operator-supplied page. It does not crawl,
-// infer component versions, follow redirects or access any additional paths.
+// inspectTransport checks only the operator-supplied page. Additional
+// fingerprint requests are performed separately and remain same-origin.
 func inspectTransport(c *http.Client, base *url.URL) (TransportReport, error) {
 	r := TransportReport{Headers: []HeaderObservation{}}
 	req, err := http.NewRequest(http.MethodGet, base.String(), nil)
 	if err != nil {
 		return r, errors.New("invalid request")
 	}
-	req.Header.Set("User-Agent", "WpMapper/0.2")
+	req.Header.Set("User-Agent", "WpMapper/0.3")
 	resp, err := c.Do(req)
 	if err != nil {
 		return r, errors.New("HTTPS check failed")

@@ -17,29 +17,30 @@ const maxDecodedBytes = 3 * maxPageBytes
 
 // Token positions and occurrence counts refer to this GET response only.
 type PageAnalysis struct {
-	Source       string        `json:"source"`
-	Method       string        `json:"method"`
-	Status       int           `json:"status"`
-	MediaType    string        `json:"media_type,omitempty"`
-	Kind         string        `json:"kind"`
-	Analysis     string        `json:"analysis"`
-	Limitation   string        `json:"limitation,omitempty"`
-	Charset      string        `json:"charset,omitempty"`
-	Comments     int           `json:"comments"`
-	Observations []Observation `json:"observations,omitempty"`
+	Source       string        "json:\"source\""
+	Method       string        "json:\"method\""
+	Status       int           "json:\"status\""
+	MediaType    string        "json:\"media_type,omitempty\""
+	Kind         string        "json:\"kind\""
+	Analysis     string        "json:\"analysis\""
+	Limitation   string        "json:\"limitation,omitempty\""
+	Charset      string        "json:\"charset,omitempty\""
+	Comments     int           "json:\"comments\""
+	Observations []Observation "json:\"observations,omitempty\""
+	sourceBody   []byte
 }
 
 type Observation struct {
-	Kind               string       `json:"kind"`
-	Element            string       `json:"element"`
-	Attribute          string       `json:"attribute"`
-	Name               string       `json:"name,omitempty"`
-	Value              string       `json:"first_value"`
-	URL                string       `json:"resolved_url,omitempty"`
-	FirstToken         int          `json:"first_token"`
-	Occurrences        int          `json:"occurrences"`
-	AssetVersionLabels []string     `json:"asset_version_labels,omitempty"`
-	Association        *Association `json:"inventory_association,omitempty"`
+	Kind               string       "json:\"kind\""
+	Element            string       "json:\"element\""
+	Attribute          string       "json:\"attribute\""
+	Name               string       "json:\"name,omitempty\""
+	Value              string       "json:\"first_value\""
+	URL                string       "json:\"resolved_url,omitempty\""
+	FirstToken         int          "json:\"first_token\""
+	Occurrences        int          "json:\"occurrences\""
+	AssetVersionLabels []string     "json:\"asset_version_labels,omitempty\""
+	Association        *Association "json:\"inventory_association,omitempty\""
 }
 
 func jsonMedia(media string) bool {
@@ -100,8 +101,6 @@ func analyzePage(resp *http.Response, source *url.URL) PageAnalysis {
 		page.Kind = "empty"
 		return page
 	}
-	// Decode once for both tokenizer passes. The second ceiling also bounds
-	// expansion of legacy multibyte encodings.
 	enc, name, _ := charset.DetermineEncoding(body, header)
 	decoded, err := io.ReadAll(io.LimitReader(enc.NewDecoder().Reader(bytes.NewReader(body)), maxDecodedBytes+1))
 	if err != nil || len(decoded) > maxDecodedBytes {
@@ -122,6 +121,7 @@ func analyzePage(resp *http.Response, source *url.URL) PageAnalysis {
 	}
 	page.Kind = "html"
 	page.Charset = name
+	page.sourceBody = append([]byte(nil), decoded...)
 	base := documentBase(bytes.NewReader(decoded), source)
 	tokenize(bytes.NewReader(decoded), base, &page)
 	return page

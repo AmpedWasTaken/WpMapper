@@ -1,0 +1,131 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestFingerprintRecognizesPluginAssetPaths(t *testing.T) {
+	pathEvidence := map[string][]pluginPathEvidence{}
+	addPluginPathEvidence(pathEvidence, "https://example.test/wp-content/plugins/custom-widget/assets/app.js?ver=1", "https://example.test/")
+	detections := buildPluginDetections(nil, nil, nil, pathEvidence)
+	if len(detections) != 1 {
+		t.Fatalf("expected one path-based candidate, got %+v", detections)
+	}
+	got := detections[0]
+	if got.Slug != "custom-widget" || got.ConfidenceLabel != "high" || got.Confidence != 95 || got.Evidence[0].Type != "asset_path" {
+		t.Fatalf("unexpected path fingerprint: %+v", got)
+	}
+}
+
+func TestFingerprintCombinesIndependentSources(t *testing.T) {
+	signatures, err := loadPluginSignatures()
+	if err != nil || len(signatures) < 20 {
+		t.Fatalf("signature catalog unavailable: %d %v", len(signatures), err)
+	}
+	materials := []fingerprintMaterial{
+		{kind: "inline_javascript", source: "https://example.test/", content: "window.elementorFrontendConfig = {};"},
+		{kind: "stylesheet", source: "https://example.test/wp-content/cache/site.css", content: ".elementor-element { display:block }"},
+	}
+	routes := map[string]string{"/elementor/v1/globals": "https://example.test/wp-json/"}
+	detections := buildPluginDetections(signatures, materials, routes, map[string][]pluginPathEvidence{})
+	var found *PluginDetection
+	for i := range detections {
+		if detections[i].Slug == "elementor" {
+			found = &detections[i]
+			break
+		}
+	}
+	if found == nil || found.ConfidenceLabel != "high" || len(found.Evidence) < 3 {
+		t.Fatalf("independent fingerprints were not combined: %+v", found)
+	}
+}
+
+func TestFingerprintIgnoresUnmatchedGenericText(t *testing.T) {
+	materials := []fingerprintMaterial{{kind: "html", source: "https://example.test/", content: "<p>We like WooCommerce and WordPress plugins.</p>"}}
+	signatures, err := loadPluginSignatures()
+	if err != nil {
+		t.Fatal(err)
+	}
+	detections := buildPluginDetections(signatures, materials, nil, map[string][]pluginPathEvidence{})
+	if len(detections) != 0 {
+		t.Fatalf("generic page text caused a plugin match: %+v", detections)
+	}
+}
+
+func TestRESTIndexDiscoveryAndSameOriginAssetFetch(t *testing.T) {
+	var assetRequests, restRequests int
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/site/wp-json/":
+			restRequests++
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte("{\"routes\":{\"/wp/v2/posts\":{},\"/contact-form-7/v1/contact-forms\":{},\"/wc/store/v1/cart\":{}}}"))
+		case "/site/wp-content/plugins/contact-form-7/includes/js/index.js":
+			assetRequests++
+			w.Header().Set("Content-Type", "application/javascript")
+			_, _ = w.Write([]byte("var wpcf7 = {};"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	base, err := targetURL(server.URL + "/site/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := PageAnalysis{
+		Source: server.URL + "/site/",
+		Observations: []Observation{
+			{Kind: "script", URL: server.URL + "/site/wp-content/plugins/contact-form-7/includes/js/index.js"},
+		},
+	}
+	assets, materials, limitations, sameOrigin := fetchFingerprintAssets(server.Client(), base, page)
+	if !sameOrigin || len(assets) != 1 || len(materials) != 1 || len(limitations) != 0 || assetRequests != 1 {
+		t.Fatalf("unexpected asset fetch: %+v %+v %v", assets, materials, limitations)
+	}
+	routes, source, ok := fetchPublicRESTRoutes(server.Client(), base)
+	if !ok || source != server.URL+"/site/wp-json/" || restRequests != 1 {
+		t.Fatalf("REST index not discovered: %v %q %v", ok, source, routes)
+	}
+	if !containsString(routes, "/contact-form-7/v1/contact-forms") || !containsString(routes, "/wc/store/v1/cart") {
+		t.Fatalf("plugin routes missing: %v", routes)
+	}
+}
+
+func TestFingerprintAssetDoesNotFollowRedirect(t *testing.T) {
+	requests := 0
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		http.Redirect(w, r, "/real.js", http.StatusFound)
+	}))
+	defer server.Close()
+	asset, body := fetchFingerprintAsset(server.Client(), server.URL+"/app.js", "javascript")
+	if len(body) != 0 || asset.Analysis != "redirect_not_followed" || asset.Status != http.StatusFound || requests != 1 {
+		t.Fatalf("redirect was followed or accepted: %+v body=%q requests=%d", asset, body, requests)
+	}
+}
+
+func TestExtractInlineCodeAndRESTPaths(t *testing.T) {
+	source := []byte("<script>window.wpcf7 = {};</script><style>.wpcf7 { color:red }</style><template><script>window.fakePlugin = true;</script></template>")
+	scripts, styles := extractInlineCode(source)
+	if len(scripts) != 1 || !strings.Contains(scripts[0], "wpcf7") || len(styles) != 1 || !strings.Contains(styles[0], ".wpcf7") {
+		t.Fatalf("inline sources not extracted correctly: scripts=%v styles=%v", scripts, styles)
+	}
+	routes := extractRESTRoutes("window.api = \"/wp-json/contact-form-7/v1/contact-forms\";")
+	if len(routes) != 1 || routes[0] != "/contact-form-7/v1/contact-forms" {
+		t.Fatalf("unexpected route extraction: %v", routes)
+	}
+}
+
+func containsString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
+}

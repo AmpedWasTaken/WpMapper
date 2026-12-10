@@ -1,0 +1,733 @@
+[
+  {
+    "slug": "woocommerce",
+    "name": "WooCommerce",
+    "html": [
+      "wc-block-components",
+      "woocommerce-product-gallery",
+      "data-product_id"
+    ],
+    "javascript": [
+      "wc_add_to_cart_params",
+      "woocommerce_params",
+      "wc_cart_fragments_params",
+      "wc_checkout_params",
+      "wc_cart_hash"
+    ],
+    "stylesheet": [
+      "woocommerce-layout.css",
+      ".woocommerce",
+      ".wc-block-components"
+    ],
+    "endpoints": [
+      "/wc/v1",
+      "/wc/v2",
+      "/wc/v3",
+      "/wc/store/v1"
+    ],
+    "ajax_actions": [
+      "wc-ajax=",
+      "wc_ajax_"
+    ]
+  },
+  {
+    "slug": "elementor",
+    "name": "Elementor",
+    "html": [
+      "data-elementor-type",
+      "data-elementor-id",
+      "elementor-element"
+    ],
+    "javascript": [
+      "elementorFrontendConfig",
+      "elementorFrontend",
+      "elementorModules"
+    ],
+    "stylesheet": [
+      "elementor-frontend",
+      ".elementor-element",
+      ".elementor-widget"
+    ],
+    "endpoints": [
+      "/elementor/v1"
+    ]
+  },
+  {
+    "slug": "elementor-pro",
+    "name": "Elementor Pro",
+    "html": [
+      "data-elementor-type",
+      "elementor-pro"
+    ],
+    "javascript": [
+      "elementorProFrontendConfig",
+      "elementorProFrontend"
+    ],
+    "stylesheet": [
+      "elementor-pro",
+      ".elementor-widget-theme-post-content"
+    ],
+    "endpoints": [
+      "/elementor-pro/v1"
+    ]
+  },
+  {
+    "slug": "wordpress-seo",
+    "name": "Yoast SEO",
+    "html": [
+      "yoast-schema-graph",
+      "yoast-breadcrumbs"
+    ],
+    "javascript": [
+      "YoastSEO",
+      "wpseoScriptData",
+      "yoast-seo"
+    ],
+    "stylesheet": [
+      "yoast-breadcrumb",
+      ".yoast-breadcrumb"
+    ],
+    "endpoints": [
+      "/yoast/v1",
+      "/yoast-seo/v1"
+    ]
+  },
+  {
+    "slug": "seo-by-rank-math",
+    "name": "Rank Math SEO",
+    "html": [
+      "rank-math-schema",
+      "rank-math-breadcrumb"
+    ],
+    "javascript": [
+      "rankMath",
+      "rank_math",
+      "rankMathFrontend"
+    ],
+    "stylesheet": [
+      "rank-math",
+      ".rank-math-breadcrumb"
+    ],
+    "endpoints": [
+      "/rankmath/v1",
+      "/rank-math/v1"
+    ]
+  },
+  {
+    "slug": "contact-form-7",
+    "name": "Contact Form 7",
+    "html": [
+      "wpcf7",
+      "data-wpcf7-id"
+    ],
+    "javascript": [
+      "wpcf7",
+      "wpcf7_recaptcha",
+      "wpcf7_submit"
+    ],
+    "stylesheet": [
+      "contact-form-7",
+      ".wpcf7"
+    ],
+    "endpoints": [
+      "/contact-form-7/v1"
+    ],
+    "ajax_actions": [
+      "wpcf7_submit"
+    ]
+  },
+  {
+    "slug": "wpforms-lite",
+    "name": "WPForms",
+    "html": [
+      "wpforms-form",
+      "wpforms-container"
+    ],
+    "javascript": [
+      "wpforms_settings",
+      "wpforms_dynamic_choices",
+      "wpforms"
+    ],
+    "stylesheet": [
+      "wpforms",
+      ".wpforms-container"
+    ],
+    "endpoints": [
+      "/wpforms/v1"
+    ],
+    "ajax_actions": [
+      "wpforms_submit"
+    ]
+  },
+  {
+    "slug": "gravityforms",
+    "name": "Gravity Forms",
+    "html": [
+      "gform_wrapper",
+      "gform_anchor"
+    ],
+    "javascript": [
+      "gform",
+      "gform_gravityforms",
+      "gf_global"
+    ],
+    "stylesheet": [
+      "gravityforms",
+      ".gform_wrapper"
+    ],
+    "endpoints": [
+      "/gf/v2"
+    ]
+  },
+  {
+    "slug": "advanced-custom-fields",
+    "name": "Advanced Custom Fields",
+    "html": [
+      "acf-field",
+      "acf-input"
+    ],
+    "javascript": [
+      "acf.fields",
+      "acf.addAction",
+      "acf.validation"
+    ],
+    "stylesheet": [
+      "acf-input",
+      ".acf-field"
+    ],
+    "endpoints": [
+      "/acf/v3"
+    ]
+  },
+  {
+    "slug": "jetpack",
+    "name": "Jetpack",
+    "html": [
+      "jetpack-instant-search",
+      "jetpack-lazy-images"
+    ],
+    "javascript": [
+      "Jetpack",
+      "jetpackCarouselStrings",
+      "jetpackScriptData"
+    ],
+    "stylesheet": [
+      "jetpack",
+      ".jetpack"
+    ],
+    "endpoints": [
+      "/jetpack/v4",
+      "/jetpack/v1"
+    ]
+  },
+  {
+    "slug": "wpml",
+    "name": "WPML",
+    "html": [
+      "wpml-ls",
+      "icl_lang_sel"
+    ],
+    "javascript": [
+      "wpml",
+      "icl_vars",
+      "sitepress"
+    ],
+    "stylesheet": [
+      "wpml-",
+      "wpml-ls"
+    ],
+    "endpoints": [
+      "/wpml/v1"
+    ]
+  },
+  {
+    "slug": "polylang",
+    "name": "Polylang",
+    "html": [
+      "lang-item",
+      "pll-switcher"
+    ],
+    "javascript": [
+      "pll_current_language",
+      "polylang"
+    ],
+    "stylesheet": [
+      "polylang",
+      ".lang-item"
+    ],
+    "endpoints": [
+      "/pll/v1"
+    ]
+  },
+  {
+    "slug": "wordfence",
+    "name": "Wordfence Security",
+    "html": [
+      "wordfence-ls-login"
+    ],
+    "javascript": [
+      "wordfenceAJAX",
+      "wfls",
+      "wordfence"
+    ],
+    "stylesheet": [
+      "wordfence",
+      ".wfls"
+    ],
+    "endpoints": [
+      "/wordfence/v1"
+    ]
+  },
+  {
+    "slug": "litespeed-cache",
+    "name": "LiteSpeed Cache",
+    "html": [
+      "litespeed-cache"
+    ],
+    "javascript": [
+      "litespeed",
+      "litespeed_conf",
+      "LSCWP"
+    ],
+    "stylesheet": [
+      "litespeed-cache",
+      ".litespeed"
+    ],
+    "endpoints": [
+      "/litespeed/v1"
+    ]
+  },
+  {
+    "slug": "wp-rocket",
+    "name": "WP Rocket",
+    "html": [
+      "rocket-lazyload",
+      "data-rocket-lazyload"
+    ],
+    "javascript": [
+      "rocket_lazyload",
+      "rocket-analytics"
+    ],
+    "stylesheet": [
+      "wp-rocket",
+      ".rocket-lazyload"
+    ]
+  },
+  {
+    "slug": "w3-total-cache",
+    "name": "W3 Total Cache",
+    "html": [
+      "w3tc"
+    ],
+    "javascript": [
+      "w3tc_lazyload",
+      "w3tc"
+    ],
+    "stylesheet": [
+      "w3-total-cache",
+      ".w3tc"
+    ]
+  },
+  {
+    "slug": "updraftplus",
+    "name": "UpdraftPlus",
+    "html": [
+      "updraftplus"
+    ],
+    "javascript": [
+      "updraftplus",
+      "updraftplus_admin"
+    ],
+    "stylesheet": [
+      "updraftplus"
+    ]
+  },
+  {
+    "slug": "the-events-calendar",
+    "name": "The Events Calendar",
+    "html": [
+      "tribe-events",
+      "tribe-common"
+    ],
+    "javascript": [
+      "tribe_events",
+      "tribe_events_config",
+      "tribe_common"
+    ],
+    "stylesheet": [
+      "tribe-events",
+      ".tribe-events"
+    ],
+    "endpoints": [
+      "/tribe/events/v1"
+    ]
+  },
+  {
+    "slug": "give",
+    "name": "GiveWP",
+    "html": [
+      "give-form",
+      "give-donation"
+    ],
+    "javascript": [
+      "give_scripts",
+      "give_global_vars",
+      "givewp"
+    ],
+    "stylesheet": [
+      "give-donation",
+      ".give-form"
+    ],
+    "endpoints": [
+      "/give-api/v2"
+    ],
+    "ajax_actions": [
+      "give_process_donation"
+    ]
+  },
+  {
+    "slug": "easy-digital-downloads",
+    "name": "Easy Digital Downloads",
+    "html": [
+      "edd_download",
+      "edd_purchase"
+    ],
+    "javascript": [
+      "edd_scripts",
+      "edd_global_vars",
+      "edd_cart"
+    ],
+    "stylesheet": [
+      "easy-digital-downloads",
+      ".edd_download"
+    ],
+    "endpoints": [
+      "/edd/v3"
+    ]
+  },
+  {
+    "slug": "redirection",
+    "name": "Redirection",
+    "html": [
+      "redirection-log"
+    ],
+    "javascript": [
+      "redirection",
+      "redirectionData"
+    ],
+    "stylesheet": [
+      "redirection"
+    ],
+    "endpoints": [
+      "/redirection/v1"
+    ]
+  },
+  {
+    "slug": "wp-mail-smtp",
+    "name": "WP Mail SMTP",
+    "html": [
+      "wp-mail-smtp"
+    ],
+    "javascript": [
+      "wp_mail_smtp",
+      "wpMailSmtp"
+    ],
+    "stylesheet": [
+      "wp-mail-smtp"
+    ],
+    "endpoints": [
+      "/wp-mail-smtp/v1"
+    ]
+  },
+  {
+    "slug": "google-site-kit",
+    "name": "Site Kit by Google",
+    "html": [
+      "googlesitekit"
+    ],
+    "javascript": [
+      "googleSiteKit",
+      "googlesitekit",
+      "googlesitekitAdmin"
+    ],
+    "stylesheet": [
+      "google-site-kit"
+    ],
+    "endpoints": [
+      "/google-site-kit/v1"
+    ]
+  },
+  {
+    "slug": "google-analytics-for-wordpress",
+    "name": "MonsterInsights",
+    "html": [
+      "monsterinsights"
+    ],
+    "javascript": [
+      "monsterinsights_frontend",
+      "monsterinsights"
+    ],
+    "stylesheet": [
+      "monsterinsights"
+    ]
+  },
+  {
+    "slug": "wp-smushit",
+    "name": "Smush",
+    "html": [
+      "wp-smush"
+    ],
+    "javascript": [
+      "wp_smush",
+      "smush_lazy_load"
+    ],
+    "stylesheet": [
+      "wp-smush",
+      ".wp-smush"
+    ]
+  },
+  {
+    "slug": "nextgen-gallery",
+    "name": "NextGEN Gallery",
+    "html": [
+      "ngg-galleryoverview",
+      "ngg-imagebrowser"
+    ],
+    "javascript": [
+      "ngg_common",
+      "nggallery"
+    ],
+    "stylesheet": [
+      "nextgen-gallery",
+      ".ngg-gallery"
+    ]
+  },
+  {
+    "slug": "revslider",
+    "name": "Slider Revolution",
+    "html": [
+      "rev_slider",
+      "rs-module"
+    ],
+    "javascript": [
+      "revapi",
+      "revslider_showDoubleJqueryError"
+    ],
+    "stylesheet": [
+      "revslider",
+      ".rev_slider"
+    ]
+  },
+  {
+    "slug": "divi-builder",
+    "name": "Divi Builder",
+    "html": [
+      "et_pb_section",
+      "et_pb_module"
+    ],
+    "javascript": [
+      "et_builder",
+      "et_pb_custom"
+    ],
+    "stylesheet": [
+      "et-builder",
+      ".et_pb_"
+    ]
+  },
+  {
+    "slug": "beaver-builder",
+    "name": "Beaver Builder",
+    "html": [
+      "fl-builder-content",
+      "fl-node-"
+    ],
+    "javascript": [
+      "FLBuilder",
+      "fl_builder"
+    ],
+    "stylesheet": [
+      "fl-builder",
+      ".fl-builder-content"
+    ]
+  },
+  {
+    "slug": "ninja-forms",
+    "name": "Ninja Forms",
+    "html": [
+      "nf-form-cont"
+    ],
+    "javascript": [
+      "ninja_forms_settings",
+      "ninjaForms"
+    ],
+    "stylesheet": [
+      "ninja-forms",
+      ".nf-form-cont"
+    ],
+    "endpoints": [
+      "/ninja-forms/v1"
+    ],
+    "ajax_actions": [
+      "ninja_forms_ajax_submit"
+    ]
+  },
+  {
+    "slug": "fluentform",
+    "name": "Fluent Forms",
+    "html": [
+      "fluentform"
+    ],
+    "javascript": [
+      "fluentFormVars",
+      "fluentform_global_var"
+    ],
+    "stylesheet": [
+      "fluentform",
+      ".ff-el-group"
+    ],
+    "endpoints": [
+      "/fluentform/v1"
+    ],
+    "ajax_actions": [
+      "fluentform_submit"
+    ]
+  },
+  {
+    "slug": "formidable",
+    "name": "Formidable Forms",
+    "html": [
+      "frm_forms",
+      "frm_form_fields"
+    ],
+    "javascript": [
+      "frm_js",
+      "frmGlobal"
+    ],
+    "stylesheet": [
+      "formidable",
+      ".frm_forms"
+    ]
+  },
+  {
+    "slug": "complianz-gdpr",
+    "name": "Complianz GDPR",
+    "html": [
+      "cmplz-cookiebanner"
+    ],
+    "javascript": [
+      "cmplz_cookie_data",
+      "complianz"
+    ],
+    "stylesheet": [
+      "complianz",
+      ".cmplz-cookiebanner"
+    ]
+  },
+  {
+    "slug": "cookie-law-info",
+    "name": "CookieYes",
+    "html": [
+      "cky-consent-container",
+      "cky-banner"
+    ],
+    "javascript": [
+      "ckyConsent",
+      "cookieyes"
+    ],
+    "stylesheet": [
+      "cookie-law-info",
+      ".cky-consent-container"
+    ]
+  },
+  {
+    "slug": "bbpress",
+    "name": "bbPress",
+    "html": [
+      "bbpress",
+      "bbp-forum"
+    ],
+    "javascript": [
+      "bbpress"
+    ],
+    "stylesheet": [
+      "bbpress",
+      ".bbp-"
+    ],
+    "endpoints": [
+      "/bbp/v1"
+    ]
+  },
+  {
+    "slug": "buddypress",
+    "name": "BuddyPress",
+    "html": [
+      "buddypress",
+      "bp-user"
+    ],
+    "javascript": [
+      "buddypress",
+      "bp_nouveau"
+    ],
+    "stylesheet": [
+      "buddypress",
+      ".buddypress"
+    ],
+    "endpoints": [
+      "/buddypress/v1"
+    ]
+  },
+  {
+    "slug": "learndash",
+    "name": "LearnDash",
+    "html": [
+      "learndash-wrapper",
+      "ld-item-list"
+    ],
+    "javascript": [
+      "learndash",
+      "ldVars"
+    ],
+    "stylesheet": [
+      "learndash",
+      ".learndash-wrapper"
+    ],
+    "endpoints": [
+      "/ldlms/v1"
+    ]
+  },
+  {
+    "slug": "memberpress",
+    "name": "MemberPress",
+    "html": [
+      "mepr-",
+      "memberpress"
+    ],
+    "javascript": [
+      "Mepr",
+      "mepr_vars"
+    ],
+    "stylesheet": [
+      "memberpress",
+      ".mepr-"
+    ],
+    "endpoints": [
+      "/mp/v1"
+    ]
+  },
+  {
+    "slug": "all-in-one-wp-migration",
+    "name": "All-in-One WP Migration",
+    "html": [
+      "ai1wm"
+    ],
+    "javascript": [
+      "ai1wm"
+    ],
+    "stylesheet": [
+      "all-in-one-wp-migration"
+    ],
+    "endpoints": [
+      "/ai1wm/v1"
+    ]
+  }
+]

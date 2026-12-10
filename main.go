@@ -16,30 +16,31 @@ import (
 )
 
 type Component struct {
-	IdentityState string `json:"identity_state,omitempty"`
-	VersionState  string `json:"version_state,omitempty"`
-	StatusState   string `json:"status_state,omitempty"`
-	Plugin        string `json:"plugin,omitempty"`
-	Stylesheet    string `json:"stylesheet,omitempty"`
-	Version       string `json:"version,omitempty"`
-	Status        string `json:"status,omitempty"`
-	RequiresWP    string `json:"requires_wp,omitempty"`
-	RequiresPHP   string `json:"requires_php,omitempty"`
+	IdentityState string "json:\"identity_state,omitempty\""
+	VersionState  string "json:\"version_state,omitempty\""
+	StatusState   string "json:\"status_state,omitempty\""
+	Plugin        string "json:\"plugin,omitempty\""
+	Stylesheet    string "json:\"stylesheet,omitempty\""
+	Version       string "json:\"version,omitempty\""
+	Status        string "json:\"status,omitempty\""
+	RequiresWP    string "json:\"requires_wp,omitempty\""
+	RequiresPHP   string "json:\"requires_php,omitempty\""
 }
 
 type Report struct {
-	ComponentInventoryStatus string `json:"component_inventory_status,omitempty"`
-	MustUsePlugins   []Component         `json:"must_use_plugins,omitempty"`
-	DropIns          []Component         `json:"drop_ins,omitempty"`
-	InventorySources map[string]string   `json:"inventory_sources,omitempty"`
-	Target           string              `json:"target"`
-	Mode             string              `json:"mode"`
-	Transport        *TransportReport    `json:"transport,omitempty"`
-	UserAPI          *UserAPIObservation `json:"user_api,omitempty"`
-	Plugins          []Component         `json:"plugins"`
-	Themes           []Component         `json:"themes"`
-	Coverage         []string            `json:"coverage"`
-	Limitations      []string            `json:"limitations"`
+	ComponentInventoryStatus string "json:\"component_inventory_status,omitempty\""
+	MustUsePlugins            []Component                  "json:\"must_use_plugins,omitempty\""
+	DropIns                   []Component                  "json:\"drop_ins,omitempty\""
+	InventorySources          map[string]string            "json:\"inventory_sources,omitempty\""
+	Target                    string                       "json:\"target\""
+	Mode                      string                       "json:\"mode\""
+	Transport                 *TransportReport             "json:\"transport,omitempty\""
+	PluginFingerprinting      *PluginFingerprintReport     "json:\"plugin_fingerprinting,omitempty\""
+	UserAPI                   *UserAPIObservation          "json:\"user_api,omitempty\""
+	Plugins                   []Component                  "json:\"plugins\""
+	Themes                    []Component                  "json:\"themes\""
+	Coverage                  []string                     "json:\"coverage\""
+	Limitations               []string                     "json:\"limitations\""
 }
 
 func targetURL(raw string) (*url.URL, error) {
@@ -89,8 +90,8 @@ func readAPI(c *http.Client, u url.URL, username, password string, dest any) err
 func audit(c *http.Client, base *url.URL, username, password string) (Report, error) {
 	r := Report{Target: base.String(), Plugins: []Component{}, Themes: []Component{}, Coverage: []string{}, Limitations: []string{"Core version is not reported by this inventory API.", "Results are limited to components exposed to the authenticated account."}}
 	var identity struct {
-		ID       int             `json:"id"`
-		Extended json.RawMessage `json:"wpmapper_plugin_inventory"`
+		ID       int             "json:\"id\""
+		Extended json.RawMessage "json:\"wpmapper_plugin_inventory\""
 	}
 	if username == "" || password == "" {
 		return r, errors.New("WordPress application credentials are required")
@@ -156,6 +157,24 @@ func printReport(w io.Writer, r Report, format string) error {
 	fmt.Fprintf(t, "WpMapper | %s\nMode: %s\nCoverage: %v\n\n", safe(r.Target), r.Mode, r.Coverage)
 	if r.Transport != nil {
 		printTransport(t, *r.Transport)
+	}
+	if r.PluginFingerprinting != nil {
+		fmt.Fprintln(t, "\nPUBLIC PLUGIN FINGERPRINTS (candidates; not proof of installation)")
+		if len(r.PluginFingerprinting.Plugins) == 0 {
+			fmt.Fprintln(t, "No known plugin fingerprints matched the collected evidence.")
+		}
+		for _, plugin := range r.PluginFingerprinting.Plugins {
+			fmt.Fprintf(t, "%s\t%s\t%d%% (%s)\t%d evidence item(s)\n",
+				safe(plugin.Slug), safe(plugin.Name), plugin.Confidence, plugin.ConfidenceLabel, len(plugin.Evidence))
+		}
+		analyzed := 0
+		for _, asset := range r.PluginFingerprinting.Assets {
+			if asset.Analysis == "analyzed" {
+				analyzed++
+			}
+		}
+		fmt.Fprintf(t, "Analyzed same-origin assets: %d | Public REST endpoints: %d\n",
+			analyzed, len(r.PluginFingerprinting.RESTEndpoints))
 	}
 	if r.UserAPI != nil {
 		fmt.Fprintf(t, "Authenticated user API HEAD: HTTP %d (%s)\n", r.UserAPI.Status, r.UserAPI.Interpretation)
@@ -235,6 +254,12 @@ func run(args []string, out, errOut io.Writer) error {
 			r.Coverage = append(r.Coverage, "html")
 			if useAuth {
 				correlateInventory(&transport.Page, base, r)
+			}
+			if transport.Page.Kind == "html" {
+				fingerprints := fingerprintPlugins(c, base, transport.Page)
+				r.PluginFingerprinting = &fingerprints
+				r.Coverage = append(r.Coverage, "plugin_fingerprinting")
+				r.Limitations = append(r.Limitations, fingerprints.Limitations...)
 			}
 		}
 	}
