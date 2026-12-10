@@ -70,7 +70,7 @@ func readAPI(c *http.Client, u url.URL, username, password string, dest any) err
 	}
 	req.SetBasicAuth(username, password)
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "WpMapper/0.1")
+	req.Header.Set("User-Agent", "WpMapper/0.3")
 	resp, err := c.Do(req)
 	if err != nil {
 		return errors.New("HTTPS request failed")
@@ -166,6 +166,9 @@ func printReport(w io.Writer, r Report, format string) error {
 		for _, plugin := range r.PluginFingerprinting.Plugins {
 			fmt.Fprintf(t, "%s\t%s\t%d%% (%s)\t%d evidence item(s)\n",
 				safe(plugin.Slug), safe(plugin.Name), plugin.Confidence, plugin.ConfidenceLabel, len(plugin.Evidence))
+			for _, evidence := range plugin.Evidence {
+				fmt.Fprintf(t, "  %s: %s | %s\n", safe(evidence.Type), safe(evidence.Match), safe(evidence.Source))
+			}
 		}
 		analyzed := 0
 		for _, asset := range r.PluginFingerprinting.Assets {
@@ -173,8 +176,8 @@ func printReport(w io.Writer, r Report, format string) error {
 				analyzed++
 			}
 		}
-		fmt.Fprintf(t, "Analyzed same-origin assets: %d | Public REST endpoints: %d\n",
-			analyzed, len(r.PluginFingerprinting.RESTEndpoints))
+		fmt.Fprintf(t, "Plugin signatures: %d (%d REST signatures) | Analyzed same-origin assets: %d | Public REST endpoints: %d\n",
+			r.PluginFingerprinting.SignatureCount, r.PluginFingerprinting.EndpointSignatureCount, analyzed, len(r.PluginFingerprinting.RESTEndpoints))
 	}
 	if r.UserAPI != nil {
 		fmt.Fprintf(t, "Authenticated user API HEAD: HTTP %d (%s)\n", r.UserAPI.Status, r.UserAPI.Interpretation)

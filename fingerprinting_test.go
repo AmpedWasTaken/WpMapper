@@ -43,6 +43,77 @@ func TestFingerprintCombinesIndependentSources(t *testing.T) {
 	}
 }
 
+func TestRESTRouteMatchingUsesNamespaceBoundaries(t *testing.T) {
+	if !routeMatches("/wc/v3/products", "/wc/v3") {
+		t.Fatal("expected a namespaced route to match")
+	}
+	if routeMatches("/wc/v30/products", "/wc/v3") || routeMatches("/other/wc/v3/products", "/wc/v3") {
+		t.Fatal("a route with only a substring match was accepted")
+	}
+}
+func TestElementorFreeMarkupDoesNotImplyPro(t *testing.T) {
+	signatures, err := loadPluginSignatures()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := "<div class=\"elementor-element\" data-elementor-type=\"section\"></div><script>elementorFrontendConfig = {};</script>"
+	materials := []fingerprintMaterial{{kind: "html", source: "https://example.test/", content: htmlFingerprintText([]byte(body))}, {kind: "inline_javascript", source: "https://example.test/", content: "elementorFrontendConfig = {};"}}
+	detections := buildPluginDetections(signatures, materials, nil, map[string][]pluginPathEvidence{})
+	for _, detection := range detections {
+		if detection.Slug == "elementor-pro" {
+			t.Fatalf("free Elementor markers falsely identified Elementor Pro: %+v", detection)
+		}
+	}
+}
+func TestEndpointCatalogLoadsThousandsOfPlugins(t *testing.T) {
+	signatures, err := loadPluginSignatures()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(signatures) < 5000 {
+		t.Fatalf("expected the embedded endpoint catalog to contain thousands of plugins, got %d", len(signatures))
+	}
+	endpointCount := 0
+	for _, signature := range signatures {
+		endpointCount += len(signature.ExactEndpoints)
+	}
+	if endpointCount < 45000 {
+		t.Fatalf("expected tens of thousands of exact endpoint signatures, got %d", endpointCount)
+	}
+	for _, signature := range signatures {
+		if signature.Slug == "woocommerce" {
+			if len(signature.ExactEndpoints) == 0 {
+				t.Fatal("WooCommerce endpoint signatures were not merged into the curated signature")
+			}
+			return
+		}
+	}
+	t.Fatal("WooCommerce signature missing from merged catalog")
+}
+
+func TestExactEndpointSignaturesDoNotPrefixMatch(t *testing.T) {
+	signature := pluginSignature{Slug: "example-plugin", Name: "Example Plugin", ExactEndpoints: []string{"/example/v1"}}
+	routes := map[string]string{"/example/v1/extra": "https://example.test/wp-json/"}
+	if detections := buildPluginDetections([]pluginSignature{signature}, nil, routes, nil); len(detections) != 0 {
+		t.Fatalf("an exact endpoint signature matched a child route: %+v", detections)
+	}
+	routes["/example/v1"] = "https://example.test/wp-json/"
+	detections := buildPluginDetections([]pluginSignature{signature}, nil, routes, nil)
+	if len(detections) != 1 || detections[0].ConfidenceLabel != "low" {
+		t.Fatalf("exact endpoint was not reported as low-confidence evidence: %+v", detections)
+	}
+}
+
+func TestSingleSharedEndpointDoesNotCreatePluginCandidates(t *testing.T) {
+	signatures := []pluginSignature{
+		{Slug: "plugin-one", Name: "Plugin One", ExactEndpoints: []string{"/shared/v1"}},
+		{Slug: "plugin-two", Name: "Plugin Two", ExactEndpoints: []string{"/shared/v1"}},
+	}
+	routes := map[string]string{"/shared/v1": "https://example.test/wp-json/"}
+	if detections := buildPluginDetections(signatures, nil, routes, nil); len(detections) != 0 {
+		t.Fatalf("one ambiguous route produced candidates: %+v", detections)
+	}
+}
 func TestFingerprintIgnoresUnmatchedGenericText(t *testing.T) {
 	materials := []fingerprintMaterial{{kind: "html", source: "https://example.test/", content: "<p>We like WooCommerce and WordPress plugins.</p>"}}
 	signatures, err := loadPluginSignatures()
@@ -96,6 +167,41 @@ func TestRESTIndexDiscoveryAndSameOriginAssetFetch(t *testing.T) {
 	}
 }
 
+func TestModuleAndPreloadAssetsAreFetched(t *testing.T) {
+	var javascriptRequests, stylesheetRequests int
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/assets/module.mjs":
+			javascriptRequests++
+			w.Header().Set("Content-Type", "application/javascript")
+			_, _ = w.Write([]byte("window.moduleLoaded = true;"))
+		case "/assets/dynamic.php":
+			javascriptRequests++
+			w.Header().Set("Content-Type", "application/javascript")
+			_, _ = w.Write([]byte("window.dynamicScript = true;"))
+		case "/assets/preloaded.css":
+			stylesheetRequests++
+			w.Header().Set("Content-Type", "text/css")
+			_, _ = w.Write([]byte(".preloaded { display:block }"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	base, err := targetURL(server.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := PageAnalysis{Observations: []Observation{
+		{Kind: "modulepreload", URL: server.URL + "/assets/module.mjs"},
+		{Kind: "script", URL: server.URL + "/assets/dynamic.php"},
+		{Kind: "preload_style", URL: server.URL + "/assets/preloaded.css"},
+	}}
+	assets, materials, limitations, ok := fetchFingerprintAssets(server.Client(), base, page)
+	if !ok || len(assets) != 3 || len(materials) != 3 || len(limitations) != 0 || javascriptRequests != 2 || stylesheetRequests != 1 {
+		t.Fatalf("preload assets were not analyzed: assets=%+v materials=%+v limitations=%v", assets, materials, limitations)
+	}
+}
 func TestFingerprintAssetDoesNotFollowRedirect(t *testing.T) {
 	requests := 0
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -149,6 +255,27 @@ func TestPluginPathsIgnoreTemplateMarkup(t *testing.T) {
 	}
 }
 
+func TestKnownPluginDirectoryAliases(t *testing.T) {
+	signatures, err := loadPluginSignatures()
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := map[string][]pluginPathEvidence{
+		"sitepress-multilingual-cms": {{source: "https://example.test/", match: "wp-content/plugins/sitepress-multilingual-cms"}},
+		"sfwd-lms": {{source: "https://example.test/", match: "wp-content/plugins/sfwd-lms"}},
+		"bb-plugin": {{source: "https://example.test/", match: "wp-content/plugins/bb-plugin"}},
+	}
+	detections := buildPluginDetections(signatures, nil, nil, paths)
+	found := map[string]bool{}
+	for _, detection := range detections {
+		found[detection.Slug] = detection.ConfidenceLabel == "high"
+	}
+	for _, slug := range []string{"sitepress-multilingual-cms", "sfwd-lms", "bb-plugin"} {
+		if !found[slug] {
+			t.Errorf("canonical plugin slug %q was not detected", slug)
+		}
+	}
+}
 func containsString(values []string, want string) bool {
 	for _, value := range values {
 		if value == want {

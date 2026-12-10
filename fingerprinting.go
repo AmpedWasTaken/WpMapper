@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	_ "embed"
@@ -23,6 +24,9 @@ import (
 //go:embed signatures/plugins.json
 var pluginSignatureData []byte
 
+//go:embed signatures/wpprobe-endpoints.jsonl
+var pluginEndpointSignatureData []byte
+
 const (
 	maxFingerprintAssets      = 24
 	maxFingerprintAssetBytes  = 512 << 10
@@ -32,7 +36,9 @@ const (
 )
 
 type PluginFingerprintReport struct {
-	Plugins       []PluginDetection  "json:\"plugins\""
+	SignatureCount         int                "json:\"signature_count\""
+	EndpointSignatureCount int                "json:\"endpoint_signature_count\""
+	Plugins                []PluginDetection  "json:\"plugins\""
 	Assets        []FingerprintAsset "json:\"assets,omitempty\""
 	RESTEndpoints []string           "json:\"rest_endpoints,omitempty\""
 	Coverage      []string           "json:\"coverage\""
@@ -63,9 +69,11 @@ type FingerprintAsset struct {
 }
 
 type pluginSignature struct {
-	Slug        string   "json:\"slug\""
-	Name        string   "json:\"name\""
-	HTML        []string "json:\"html,omitempty\""
+	Slug           string   "json:\"slug\""
+	Name           string   "json:\"name\""
+	Aliases        []string "json:\"aliases,omitempty\""
+	ExactEndpoints []string "json:\"exact_endpoints,omitempty\""
+	HTML           []string "json:\"html,omitempty\""
 	JavaScript  []string "json:\"javascript,omitempty\""
 	Stylesheet  []string "json:\"stylesheet,omitempty\""
 	Endpoints   []string "json:\"endpoints,omitempty\""
@@ -88,14 +96,73 @@ var (
 	restRoutePattern  = regexp.MustCompile("(?i)(?:/wp-json/|wp-json/)([a-z0-9_-]+(?:/[a-z0-9_-]+)*)")
 )
 
+var (
+	pluginSignatureOnce sync.Once
+	cachedPluginSignatures []pluginSignature
+	pluginSignatureLoadErr error
+)
+
 func loadPluginSignatures() ([]pluginSignature, error) {
+	pluginSignatureOnce.Do(func() {
+		cachedPluginSignatures, pluginSignatureLoadErr = decodePluginSignatures()
+	})
+	return cachedPluginSignatures, pluginSignatureLoadErr
+}
+
+func decodePluginSignatures() ([]pluginSignature, error) {
 	var signatures []pluginSignature
 	if err := json.Unmarshal(pluginSignatureData, &signatures); err != nil {
 		return nil, errors.New("embedded plugin signature database is invalid")
 	}
-	for _, signature := range signatures {
-		if signature.Slug == "" || signature.Name == "" {
+	bySlug := make(map[string]int, len(signatures)+5000)
+	for i := range signatures {
+		signatures[i].Slug = strings.ToLower(strings.TrimSpace(signatures[i].Slug))
+		if signatures[i].Slug == "" || signatures[i].Name == "" {
 			return nil, errors.New("embedded plugin signature has no identity")
+		}
+		bySlug[signatures[i].Slug] = i
+		for _, alias := range signatures[i].Aliases {
+			bySlug[strings.ToLower(strings.TrimSpace(alias))] = i
+		}
+	}
+
+	decoder := json.NewDecoder(bytes.NewReader(pluginEndpointSignatureData))
+	for {
+		var entry map[string][]string
+		err := decoder.Decode(&entry)
+		if err == io.EOF {
+			break
+		}
+		if err != nil || len(entry) != 1 {
+			return nil, errors.New("embedded WPProbe endpoint catalog is invalid")
+		}
+		for slug, endpoints := range entry {
+			slug = strings.ToLower(strings.TrimSpace(slug))
+			if slug == "" || len(endpoints) == 0 {
+				continue
+			}
+			index, exists := bySlug[slug]
+			if !exists {
+				index = len(signatures)
+				signatures = append(signatures, pluginSignature{Slug: slug, Name: displayPluginSlug(slug)})
+				bySlug[slug] = index
+			}
+			for _, endpoint := range endpoints {
+				endpoint = strings.TrimSpace(endpoint)
+				if endpoint == "" {
+					continue
+				}
+				duplicate := false
+				for _, current := range signatures[index].ExactEndpoints {
+					if current == endpoint {
+						duplicate = true
+						break
+					}
+				}
+				if !duplicate {
+					signatures[index].ExactEndpoints = append(signatures[index].ExactEndpoints, endpoint)
+				}
+			}
 		}
 	}
 	return signatures, nil
@@ -118,6 +185,11 @@ func fingerprintPlugins(c *http.Client, base *url.URL, page PageAnalysis) Plugin
 		report.Limitations = append(report.Limitations, "Plugin signature database could not be loaded.")
 		return report
 	}
+	report.SignatureCount = len(signatures)
+	for _, signature := range signatures {
+		report.EndpointSignatureCount += len(signature.ExactEndpoints)
+	}
+	report.Coverage = append(report.Coverage, "plugin_endpoint_catalog")
 
 	materials := []fingerprintMaterial{{kind: "html", source: page.Source, content: htmlFingerprintText(page.sourceBody)}}
 	report.Coverage = append(report.Coverage, "html_plugin_paths")
@@ -200,12 +272,26 @@ func buildPluginDetections(
 	routes map[string]string,
 	pathEvidence map[string][]pluginPathEvidence,
 ) []PluginDetection {
-	routeOwners := make(map[string]int)
+	routeOwners := make(map[string]int, len(routes))
 	for _, signature := range signatures {
-		for _, marker := range signature.Endpoints {
-			key := strings.ToLower(strings.Trim(marker, "/"))
-			if key != "" {
-				routeOwners[key]++
+		matchedRoutes := make(map[string]bool)
+		for _, endpoint := range signature.ExactEndpoints {
+			if _, exists := routes[endpoint]; exists && !matchedRoutes[endpoint] {
+				routeOwners[endpoint]++
+				matchedRoutes[endpoint] = true
+			}
+		}
+		if len(signature.Endpoints) > 0 {
+			for route := range routes {
+				if matchedRoutes[route] {
+				continue
+			}
+				for _, marker := range signature.Endpoints {
+					if routeMatches(route, marker) {
+						routeOwners[route]++
+						break
+					}
+				}
 			}
 		}
 	}
@@ -214,6 +300,9 @@ func buildPluginDetections(
 	detections := make([]PluginDetection, 0)
 	for _, signature := range signatures {
 		knownSlugs[signature.Slug] = true
+		for _, alias := range signature.Aliases {
+			knownSlugs[alias] = true
+		}
 		detection := detectPluginSignature(signature, materials, routes, pathEvidence, routeOwners)
 		if detection != nil {
 			detections = append(detections, *detection)
@@ -261,8 +350,11 @@ func detectPluginSignature(
 		evidence = append(evidence, FingerprintEvidence{Type: kind, Source: source, Match: match})
 	}
 
-	for _, item := range pathEvidence[signature.Slug] {
-		add("asset_path", item.source, item.match)
+	pathSlugs := append([]string{signature.Slug}, signature.Aliases...)
+	for _, slug := range pathSlugs {
+		for _, item := range pathEvidence[slug] {
+			add("asset_path", item.source, item.match)
+		}
 	}
 
 	for _, material := range materials {
@@ -303,18 +395,43 @@ func detectPluginSignature(
 	}
 
 	ambiguous := false
+	exactEndpoints := make(map[string]bool, len(signature.ExactEndpoints))
+	for _, endpoint := range signature.ExactEndpoints {
+		exactEndpoints[endpoint] = true
+	}
 	for route, source := range routes {
-		lowerRoute := strings.ToLower(route)
-		for _, marker := range signature.Endpoints {
-			key := strings.ToLower(strings.Trim(marker, "/"))
-			if key == "" || !strings.Contains(lowerRoute, key) {
-				continue
-			}
-			add("rest_endpoint", source, route)
-			if routeOwners[key] > 1 {
-				ambiguous = true
+		matched := exactEndpoints[route]
+		if !matched {
+			for _, marker := range signature.Endpoints {
+				if routeMatches(route, marker) {
+					matched = true
+					break
+				}
 			}
 		}
+		if !matched {
+			continue
+		}
+		evidenceType := "rest_endpoint"
+		if routeOwners[route] > 1 {
+			evidenceType = "rest_endpoint_shared"
+			ambiguous = true
+		}
+		add(evidenceType, source, route)
+	}
+	uniqueEndpointCount, sharedEndpointCount, nonEndpointCount := 0, 0, 0
+	for _, item := range evidence {
+		switch item.Type {
+		case "rest_endpoint":
+			uniqueEndpointCount++
+		case "rest_endpoint_shared":
+			sharedEndpointCount++
+		default:
+			nonEndpointCount++
+		}
+	}
+	if nonEndpointCount == 0 && uniqueEndpointCount == 0 && sharedEndpointCount < 2 {
+		return nil
 	}
 	if len(evidence) == 0 {
 		return nil
@@ -341,13 +458,14 @@ func detectPluginSignature(
 
 func fingerprintConfidence(evidence []FingerprintEvidence) int {
 	weights := map[string]int{
-		"asset_path": 95, "rest_endpoint": 55, "ajax_action": 45,
+		"asset_path": 95, "rest_endpoint": 35, "rest_endpoint_shared": 18, "ajax_action": 45,
 		"javascript": 42, "inline_javascript": 42,
 		"stylesheet": 38, "inline_stylesheet": 35, "html_marker": 28,
 	}
 	categoryScore := make(map[string]int)
 	categorySources := make(map[string]map[string]bool)
 	categories := make(map[string]bool)
+	uniqueRouteCount, sharedRouteCount := 0, 0
 	for _, item := range evidence {
 		category := item.Type
 		if category == "inline_javascript" {
@@ -355,6 +473,15 @@ func fingerprintConfidence(evidence []FingerprintEvidence) int {
 		}
 		if category == "inline_stylesheet" {
 			category = "stylesheet"
+		}
+		if category == "rest_endpoint_shared" {
+			category = "rest_endpoint"
+		}
+		if item.Type == "rest_endpoint" {
+			uniqueRouteCount++
+		}
+		if item.Type == "rest_endpoint_shared" {
+			sharedRouteCount++
 		}
 		weight := weights[item.Type]
 		if weight > categoryScore[category] {
@@ -376,6 +503,20 @@ func fingerprintConfidence(evidence []FingerprintEvidence) int {
 			}
 			score += bonus
 		}
+	}
+	if uniqueRouteCount > 1 {
+		bonus := (uniqueRouteCount - 1) * 8
+		if bonus > 24 {
+			bonus = 24
+		}
+		score += bonus
+	}
+	if sharedRouteCount > 1 {
+		bonus := (sharedRouteCount - 1) * 4
+		if bonus > 12 {
+			bonus = 12
+		}
+		score += bonus
 	}
 	if len(categories) >= 2 {
 		score += 8
@@ -496,6 +637,12 @@ func extractRESTRoutes(content string) []string {
 	return routes
 }
 
+func routeMatches(route, marker string) bool {
+	route = strings.Trim(strings.ToLower(route), "/")
+	marker = strings.Trim(strings.ToLower(marker), "/")
+	return route == marker || strings.HasPrefix(route, marker+"/")
+}
+
 func isCoreRESTRoute(route string) bool {
 	route = strings.ToLower("/" + strings.Trim(route, "/"))
 	for _, prefix := range []string{
@@ -592,19 +739,20 @@ func fetchFingerprintAssets(c *http.Client, base *url.URL, page PageAnalysis) ([
 	sawSameOrigin := false
 
 	for _, observation := range page.Observations {
-		if observation.URL == "" || (observation.Kind != "script" && observation.Kind != "stylesheet") {
+		scriptReference := observation.Kind == "script" || observation.Kind == "modulepreload" || observation.Kind == "preload_script"
+		styleReference := observation.Kind == "stylesheet" || observation.Kind == "preload_style"
+		if observation.URL == "" || (!scriptReference && !styleReference) {
 			continue
 		}
 		u, err := url.Parse(observation.URL)
 		if err != nil || u.Scheme != "https" || u.User != nil || u.Fragment != "" || httpsOrigin(u) != httpsOrigin(base) {
 			continue
 		}
-		ext := strings.ToLower(path.Ext(u.Path))
 		kind := ""
-		if observation.Kind == "script" && (ext == ".js" || ext == ".mjs" || ext == "") {
+		if scriptReference {
 			kind = "javascript"
 		}
-		if observation.Kind == "stylesheet" && (ext == ".css" || ext == "") {
+		if styleReference {
 			kind = "stylesheet"
 		}
 		if kind == "" || seen[u.String()] {
@@ -627,13 +775,15 @@ func fetchFingerprintAssets(c *http.Client, base *url.URL, page PageAnalysis) ([
 			break
 		}
 		asset, body := fetchFingerprintAsset(c, candidate.raw, candidate.kind)
+		if len(body) > maxFingerprintTotalBytes-totalBytes {
+			asset.Analysis = "total_size_limit"
+			assets = append(assets, asset)
+			limitations = append(limitations, "The total JavaScript/CSS analysis limit was reached.")
+			break
+		}
 		assets = append(assets, asset)
 		if len(body) == 0 {
 			continue
-		}
-		if len(body) > maxFingerprintTotalBytes-totalBytes {
-			limitations = append(limitations, "The total JavaScript/CSS analysis limit was reached.")
-			break
 		}
 		totalBytes += len(body)
 		materials = append(materials, fingerprintMaterial{kind: candidate.kind, source: candidate.raw, content: string(body)})
@@ -643,6 +793,11 @@ func fetchFingerprintAssets(c *http.Client, base *url.URL, page PageAnalysis) ([
 
 func fetchFingerprintAsset(c *http.Client, raw, kind string) (FingerprintAsset, []byte) {
 	asset := FingerprintAsset{URL: raw, Type: kind, Analysis: "unavailable"}
+	parsed, parseErr := url.Parse(raw)
+	if parseErr != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || parsed.Fragment != "" {
+		asset.Analysis = "invalid_reference"
+		return asset, nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
