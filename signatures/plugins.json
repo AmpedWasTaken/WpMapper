@@ -56,7 +56,6 @@
     "slug": "elementor-pro",
     "name": "Elementor Pro",
     "html": [
-      "data-elementor-type",
       "elementor-pro"
     ],
     "javascript": [

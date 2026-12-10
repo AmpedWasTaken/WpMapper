@@ -51,6 +51,20 @@ func TestRESTRouteMatchingUsesNamespaceBoundaries(t *testing.T) {
 		t.Fatal("a route with only a substring match was accepted")
 	}
 }
+func TestElementorFreeMarkupDoesNotImplyPro(t *testing.T) {
+	signatures, err := loadPluginSignatures()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := "<div class=\"elementor-element\" data-elementor-type=\"section\"></div><script>elementorFrontendConfig = {};</script>"
+	materials := []fingerprintMaterial{{kind: "html", source: "https://example.test/", content: htmlFingerprintText([]byte(body))}, {kind: "inline_javascript", source: "https://example.test/", content: "elementorFrontendConfig = {};"}}
+	detections := buildPluginDetections(signatures, materials, nil, map[string][]pluginPathEvidence{})
+	for _, detection := range detections {
+		if detection.Slug == "elementor-pro" {
+			t.Fatalf("free Elementor markers falsely identified Elementor Pro: %+v", detection)
+		}
+	}
+}
 func TestFingerprintIgnoresUnmatchedGenericText(t *testing.T) {
 	materials := []fingerprintMaterial{{kind: "html", source: "https://example.test/", content: "<p>We like WooCommerce and WordPress plugins.</p>"}}
 	signatures, err := loadPluginSignatures()
