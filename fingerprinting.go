@@ -311,10 +311,9 @@ func detectPluginSignature(
 
 	ambiguous := false
 	for route, source := range routes {
-		lowerRoute := strings.ToLower(route)
 		for _, marker := range signature.Endpoints {
 			key := strings.ToLower(strings.Trim(marker, "/"))
-			if key == "" || !strings.Contains(lowerRoute, key) {
+			if key == "" || !routeMatches(route, key) {
 				continue
 			}
 			add("rest_endpoint", source, route)
@@ -503,6 +502,12 @@ func extractRESTRoutes(content string) []string {
 	return routes
 }
 
+func routeMatches(route, marker string) bool {
+	route = strings.Trim(strings.ToLower(route), "/")
+	marker = strings.Trim(strings.ToLower(marker), "/")
+	return route == marker || strings.HasPrefix(route, marker+"/")
+}
+
 func isCoreRESTRoute(route string) bool {
 	route = strings.ToLower("/" + strings.Trim(route, "/"))
 	for _, prefix := range []string{
@@ -635,13 +640,15 @@ func fetchFingerprintAssets(c *http.Client, base *url.URL, page PageAnalysis) ([
 			break
 		}
 		asset, body := fetchFingerprintAsset(c, candidate.raw, candidate.kind)
+		if len(body) > maxFingerprintTotalBytes-totalBytes {
+			asset.Analysis = "total_size_limit"
+			assets = append(assets, asset)
+			limitations = append(limitations, "The total JavaScript/CSS analysis limit was reached.")
+			break
+		}
 		assets = append(assets, asset)
 		if len(body) == 0 {
 			continue
-		}
-		if len(body) > maxFingerprintTotalBytes-totalBytes {
-			limitations = append(limitations, "The total JavaScript/CSS analysis limit was reached.")
-			break
 		}
 		totalBytes += len(body)
 		materials = append(materials, fingerprintMaterial{kind: candidate.kind, source: candidate.raw, content: string(body)})

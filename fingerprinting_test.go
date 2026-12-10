@@ -43,6 +43,14 @@ func TestFingerprintCombinesIndependentSources(t *testing.T) {
 	}
 }
 
+func TestRESTRouteMatchingUsesNamespaceBoundaries(t *testing.T) {
+	if !routeMatches("/wc/v3/products", "/wc/v3") {
+		t.Fatal("expected a namespaced route to match")
+	}
+	if routeMatches("/wc/v30/products", "/wc/v3") || routeMatches("/other/wc/v3/products", "/wc/v3") {
+		t.Fatal("a route with only a substring match was accepted")
+	}
+}
 func TestFingerprintIgnoresUnmatchedGenericText(t *testing.T) {
 	materials := []fingerprintMaterial{{kind: "html", source: "https://example.test/", content: "<p>We like WooCommerce and WordPress plugins.</p>"}}
 	signatures, err := loadPluginSignatures()
