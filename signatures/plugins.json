@@ -729,5 +729,22 @@
     "endpoints": [
       "/ai1wm/v1"
     ]
+  },
+  {
+    "slug": "autoptimize",
+    "name": "Autoptimize",
+    "html": [
+      "data-autoptimize",
+      "autoptimize_single"
+    ],
+    "javascript": [
+      "autoptimizeConfig",
+      "autoptimize"
+    ],
+    "stylesheet": [
+      "autoptimize/css",
+      "autoptimize_single",
+      ".autoptimize"
+    ]
   }
 ]

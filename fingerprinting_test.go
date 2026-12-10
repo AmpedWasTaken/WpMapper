@@ -121,6 +121,34 @@ func TestExtractInlineCodeAndRESTPaths(t *testing.T) {
 	}
 }
 
+func TestHTMLFingerprintingUsesRealAttributesOnly(t *testing.T) {
+	body := []byte("<!-- <div class='elementor-element'> --><template><div class='elementor-element' data-elementor-type='section'></div></template><div class='content'></div>")
+	materials := []fingerprintMaterial{{kind: "html", source: "https://example.test/", content: htmlFingerprintText(body)}}
+	signatures, err := loadPluginSignatures()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detections := buildPluginDetections(signatures, materials, nil, map[string][]pluginPathEvidence{}); len(detections) != 0 {
+		t.Fatalf("comment or template markup created a false positive: %+v", detections)
+	}
+
+	active := []byte("<div class='elementor-element' data-elementor-type='section'></div>")
+	materials[0].content = htmlFingerprintText(active)
+	detections := buildPluginDetections(signatures, materials, nil, map[string][]pluginPathEvidence{})
+	if len(detections) == 0 || detections[0].Slug != "elementor" {
+		t.Fatalf("real HTML attributes were not recognized: %+v", detections)
+	}
+}
+
+func TestPluginPathsIgnoreTemplateMarkup(t *testing.T) {
+	body := []byte("<script src='/wp-content/plugins/live-plugin/app.js'></script><template><script src='/wp-content/plugins/inert-plugin/app.js'></script></template>")
+	paths := map[string][]pluginPathEvidence{}
+	extractPluginPathsFromHTML(body, "https://example.test/", paths)
+	if len(paths["live-plugin"]) != 1 || len(paths["inert-plugin"]) != 0 {
+		t.Fatalf("unexpected template path handling: %+v", paths)
+	}
+}
+
 func containsString(values []string, want string) bool {
 	for _, value := range values {
 		if value == want {

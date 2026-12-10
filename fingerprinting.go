@@ -119,7 +119,7 @@ func fingerprintPlugins(c *http.Client, base *url.URL, page PageAnalysis) Plugin
 		return report
 	}
 
-	materials := []fingerprintMaterial{{kind: "html", source: page.Source, content: string(page.sourceBody)}}
+	materials := []fingerprintMaterial{{kind: "html", source: page.Source, content: htmlFingerprintText(page.sourceBody)}}
 	report.Coverage = append(report.Coverage, "html_plugin_paths")
 
 	inlineScripts, inlineStyles := extractInlineCode(page.sourceBody)
@@ -163,6 +163,9 @@ func fingerprintPlugins(c *http.Client, base *url.URL, page PageAnalysis) Plugin
 
 	routes := make(map[string]string)
 	for _, material := range materials {
+		if material.kind != "html" && material.kind != "javascript" && material.kind != "inline_javascript" {
+			continue
+		}
 		for _, route := range extractRESTRoutes(material.content) {
 			if _, exists := routes[route]; !exists {
 				routes[route] = material.source
@@ -386,6 +389,42 @@ func fingerprintConfidence(evidence []FingerprintEvidence) int {
 	return score
 }
 
+func htmlFingerprintText(body []byte) string {
+	var output strings.Builder
+	z := html.NewTokenizer(bytes.NewReader(body))
+	templateDepth := 0
+	for {
+		switch z.Next() {
+		case html.ErrorToken:
+			return output.String()
+		case html.StartTagToken, html.SelfClosingTagToken:
+			tag, more := z.TagName()
+			if string(tag) == "template" {
+				templateDepth++
+				continue
+			}
+			if templateDepth > 0 {
+				continue
+			}
+			output.WriteString(strings.ToLower(string(tag)))
+			output.WriteByte(' ')
+			for more {
+				key, value, next := z.TagAttr()
+				output.WriteString(strings.ToLower(string(key)))
+				output.WriteByte(' ')
+				output.WriteString(strings.ToLower(string(value)))
+				output.WriteByte(' ')
+				more = next
+			}
+		case html.EndTagToken:
+			tag, _ := z.TagName()
+			if string(tag) == "template" && templateDepth > 0 {
+				templateDepth--
+			}
+		}
+	}
+}
+
 func extractPluginPathsFromHTML(body []byte, source string, dst map[string][]pluginPathEvidence) {
 	z := html.NewTokenizer(bytes.NewReader(body))
 	templateDepth := 0
@@ -557,7 +596,7 @@ func fetchFingerprintAssets(c *http.Client, base *url.URL, page PageAnalysis) ([
 			continue
 		}
 		u, err := url.Parse(observation.URL)
-		if err != nil || u.Scheme != "https" || httpsOrigin(u) != httpsOrigin(base) {
+		if err != nil || u.Scheme != "https" || u.User != nil || u.Fragment != "" || httpsOrigin(u) != httpsOrigin(base) {
 			continue
 		}
 		ext := strings.ToLower(path.Ext(u.Path))
