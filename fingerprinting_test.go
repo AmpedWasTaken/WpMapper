@@ -96,6 +96,36 @@ func TestRESTIndexDiscoveryAndSameOriginAssetFetch(t *testing.T) {
 	}
 }
 
+func TestModuleAndPreloadAssetsAreFetched(t *testing.T) {
+	var javascriptRequests, stylesheetRequests int
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/assets/module.mjs":
+			javascriptRequests++
+			w.Header().Set("Content-Type", "application/javascript")
+			_, _ = w.Write([]byte("window.moduleLoaded = true;"))
+		case "/assets/preloaded.css":
+			stylesheetRequests++
+			w.Header().Set("Content-Type", "text/css")
+			_, _ = w.Write([]byte(".preloaded { display:block }"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	base, err := targetURL(server.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := PageAnalysis{Observations: []Observation{
+		{Kind: "modulepreload", URL: server.URL + "/assets/module.mjs"},
+		{Kind: "preload_style", URL: server.URL + "/assets/preloaded.css"},
+	}}
+	assets, materials, limitations, ok := fetchFingerprintAssets(server.Client(), base, page)
+	if !ok || len(assets) != 2 || len(materials) != 2 || len(limitations) != 0 || javascriptRequests != 1 || stylesheetRequests != 1 {
+		t.Fatalf("preload assets were not analyzed: assets=%+v materials=%+v limitations=%v", assets, materials, limitations)
+	}
+}
 func TestFingerprintAssetDoesNotFollowRedirect(t *testing.T) {
 	requests := 0
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -149,6 +179,27 @@ func TestPluginPathsIgnoreTemplateMarkup(t *testing.T) {
 	}
 }
 
+func TestKnownPluginDirectoryAliases(t *testing.T) {
+	signatures, err := loadPluginSignatures()
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := map[string][]pluginPathEvidence{
+		"sitepress-multilingual-cms": {{source: "https://example.test/", match: "wp-content/plugins/sitepress-multilingual-cms"}},
+		"sfwd-lms": {{source: "https://example.test/", match: "wp-content/plugins/sfwd-lms"}},
+		"bb-plugin": {{source: "https://example.test/", match: "wp-content/plugins/bb-plugin"}},
+	}
+	detections := buildPluginDetections(signatures, nil, nil, paths)
+	found := map[string]bool{}
+	for _, detection := range detections {
+		found[detection.Slug] = detection.ConfidenceLabel == "high"
+	}
+	for _, slug := range []string{"sitepress-multilingual-cms", "sfwd-lms", "bb-plugin"} {
+		if !found[slug] {
+			t.Errorf("canonical plugin slug %q was not detected", slug)
+		}
+	}
+}
 func containsString(values []string, want string) bool {
 	for _, value := range values {
 		if value == want {

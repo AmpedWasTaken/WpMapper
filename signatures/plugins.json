@@ -221,7 +221,7 @@
     ]
   },
   {
-    "slug": "wpml",
+    "slug": "sitepress-multilingual-cms",
     "name": "WPML",
     "html": [
       "wpml-ls",
@@ -238,6 +238,9 @@
     ],
     "endpoints": [
       "/wpml/v1"
+    ],
+    "aliases": [
+      "wpml"
     ]
   },
   {
@@ -535,7 +538,7 @@
     ]
   },
   {
-    "slug": "beaver-builder",
+    "slug": "bb-plugin",
     "name": "Beaver Builder",
     "html": [
       "fl-builder-content",
@@ -548,6 +551,9 @@
     "stylesheet": [
       "fl-builder",
       ".fl-builder-content"
+    ],
+    "aliases": [
+      "beaver-builder"
     ]
   },
   {
@@ -677,7 +683,7 @@
     ]
   },
   {
-    "slug": "learndash",
+    "slug": "sfwd-lms",
     "name": "LearnDash",
     "html": [
       "learndash-wrapper",
@@ -693,6 +699,9 @@
     ],
     "endpoints": [
       "/ldlms/v1"
+    ],
+    "aliases": [
+      "learndash"
     ]
   },
   {

@@ -65,6 +65,7 @@ type FingerprintAsset struct {
 type pluginSignature struct {
 	Slug        string   "json:\"slug\""
 	Name        string   "json:\"name\""
+	Aliases     []string "json:\"aliases,omitempty\""
 	HTML        []string "json:\"html,omitempty\""
 	JavaScript  []string "json:\"javascript,omitempty\""
 	Stylesheet  []string "json:\"stylesheet,omitempty\""
@@ -214,6 +215,9 @@ func buildPluginDetections(
 	detections := make([]PluginDetection, 0)
 	for _, signature := range signatures {
 		knownSlugs[signature.Slug] = true
+		for _, alias := range signature.Aliases {
+			knownSlugs[alias] = true
+		}
 		detection := detectPluginSignature(signature, materials, routes, pathEvidence, routeOwners)
 		if detection != nil {
 			detections = append(detections, *detection)
@@ -261,8 +265,11 @@ func detectPluginSignature(
 		evidence = append(evidence, FingerprintEvidence{Type: kind, Source: source, Match: match})
 	}
 
-	for _, item := range pathEvidence[signature.Slug] {
-		add("asset_path", item.source, item.match)
+	pathSlugs := append([]string{signature.Slug}, signature.Aliases...)
+	for _, slug := range pathSlugs {
+		for _, item := range pathEvidence[slug] {
+			add("asset_path", item.source, item.match)
+		}
 	}
 
 	for _, material := range materials {
@@ -592,7 +599,9 @@ func fetchFingerprintAssets(c *http.Client, base *url.URL, page PageAnalysis) ([
 	sawSameOrigin := false
 
 	for _, observation := range page.Observations {
-		if observation.URL == "" || (observation.Kind != "script" && observation.Kind != "stylesheet") {
+		scriptReference := observation.Kind == "script" || observation.Kind == "modulepreload" || observation.Kind == "preload_script"
+		styleReference := observation.Kind == "stylesheet" || observation.Kind == "preload_style"
+		if observation.URL == "" || (!scriptReference && !styleReference) {
 			continue
 		}
 		u, err := url.Parse(observation.URL)
@@ -601,10 +610,10 @@ func fetchFingerprintAssets(c *http.Client, base *url.URL, page PageAnalysis) ([
 		}
 		ext := strings.ToLower(path.Ext(u.Path))
 		kind := ""
-		if observation.Kind == "script" && (ext == ".js" || ext == ".mjs" || ext == "") {
+		if scriptReference && (ext == ".js" || ext == ".mjs" || ext == "") {
 			kind = "javascript"
 		}
-		if observation.Kind == "stylesheet" && (ext == ".css" || ext == "") {
+		if styleReference && (ext == ".css" || ext == "") {
 			kind = "stylesheet"
 		}
 		if kind == "" || seen[u.String()] {
@@ -643,6 +652,11 @@ func fetchFingerprintAssets(c *http.Client, base *url.URL, page PageAnalysis) ([
 
 func fetchFingerprintAsset(c *http.Client, raw, kind string) (FingerprintAsset, []byte) {
 	asset := FingerprintAsset{URL: raw, Type: kind, Analysis: "unavailable"}
+	parsed, parseErr := url.Parse(raw)
+	if parseErr != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || parsed.Fragment != "" {
+		asset.Analysis = "invalid_reference"
+		return asset, nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
