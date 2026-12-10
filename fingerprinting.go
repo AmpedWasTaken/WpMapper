@@ -608,12 +608,11 @@ func fetchFingerprintAssets(c *http.Client, base *url.URL, page PageAnalysis) ([
 		if err != nil || u.Scheme != "https" || u.User != nil || u.Fragment != "" || httpsOrigin(u) != httpsOrigin(base) {
 			continue
 		}
-		ext := strings.ToLower(path.Ext(u.Path))
 		kind := ""
-		if scriptReference && (ext == ".js" || ext == ".mjs" || ext == "") {
+		if scriptReference {
 			kind = "javascript"
 		}
-		if styleReference && (ext == ".css" || ext == "") {
+		if styleReference {
 			kind = "stylesheet"
 		}
 		if kind == "" || seen[u.String()] {

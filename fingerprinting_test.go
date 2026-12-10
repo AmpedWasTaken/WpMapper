@@ -104,6 +104,10 @@ func TestModuleAndPreloadAssetsAreFetched(t *testing.T) {
 			javascriptRequests++
 			w.Header().Set("Content-Type", "application/javascript")
 			_, _ = w.Write([]byte("window.moduleLoaded = true;"))
+		case "/assets/dynamic.php":
+			javascriptRequests++
+			w.Header().Set("Content-Type", "application/javascript")
+			_, _ = w.Write([]byte("window.dynamicScript = true;"))
 		case "/assets/preloaded.css":
 			stylesheetRequests++
 			w.Header().Set("Content-Type", "text/css")
@@ -119,10 +123,11 @@ func TestModuleAndPreloadAssetsAreFetched(t *testing.T) {
 	}
 	page := PageAnalysis{Observations: []Observation{
 		{Kind: "modulepreload", URL: server.URL + "/assets/module.mjs"},
+		{Kind: "script", URL: server.URL + "/assets/dynamic.php"},
 		{Kind: "preload_style", URL: server.URL + "/assets/preloaded.css"},
 	}}
 	assets, materials, limitations, ok := fetchFingerprintAssets(server.Client(), base, page)
-	if !ok || len(assets) != 2 || len(materials) != 2 || len(limitations) != 0 || javascriptRequests != 1 || stylesheetRequests != 1 {
+	if !ok || len(assets) != 3 || len(materials) != 3 || len(limitations) != 0 || javascriptRequests != 2 || stylesheetRequests != 1 {
 		t.Fatalf("preload assets were not analyzed: assets=%+v materials=%+v limitations=%v", assets, materials, limitations)
 	}
 }
