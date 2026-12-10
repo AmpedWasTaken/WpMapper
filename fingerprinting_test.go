@@ -276,6 +276,101 @@ func TestKnownPluginDirectoryAliases(t *testing.T) {
 		}
 	}
 }
+func TestWPProbeFingerprintCatalogsAreLoaded(t *testing.T) {
+	signatures, err := loadPluginSignatures()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(signatures) < 14215 {
+		t.Fatalf("expected at least 14,215 merged plugin slugs, got %d", len(signatures))
+	}
+	if cachedWPProbeSlugCount < 14215 {
+		t.Fatalf("expected at least 14,215 unique WPProbe slugs, got %d", cachedWPProbeSlugCount)
+	}
+	if cachedPluginCatalogCount < 9988 {
+		t.Fatalf("expected at least 9,988 WPProbe catalog slugs, got %d", cachedPluginCatalogCount)
+	}
+	if cachedFilePathSignatureCount < 12493 {
+		t.Fatalf("expected at least 12,493 file path signatures, got %d", cachedFilePathSignatureCount)
+	}
+	endpointCount := 0
+	var woocommerce *pluginSignature
+	for i := range signatures {
+		endpointCount += len(signatures[i].ExactEndpoints)
+		if signatures[i].Slug == "woocommerce" {
+			woocommerce = &signatures[i]
+		}
+	}
+	if endpointCount < 46623 {
+		t.Fatalf("expected at least 46,623 REST endpoint signatures, got %d", endpointCount)
+	}
+	if woocommerce == nil || !containsString(woocommerce.FilePaths, "woocommerce.php") {
+		t.Fatal("WooCommerce file path fingerprints were not loaded")
+	}
+}
+
+func TestWPProbeFilePathFingerprintIsReportedAsSpecificEvidence(t *testing.T) {
+	signatures, err := loadPluginSignatures()
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := map[string][]pluginPathEvidence{
+		"woocommerce": {{
+			source: "https://example.test/",
+			match:  "wp-content/plugins/woocommerce/woocommerce.php",
+		}},
+	}
+	detections := buildPluginDetections(signatures, nil, nil, paths)
+	for _, detection := range detections {
+		if detection.Slug != "woocommerce" {
+			continue
+		}
+		for _, evidence := range detection.Evidence {
+			if evidence.Type == "asset_file_path" && evidence.Match == "wp-content/plugins/woocommerce/woocommerce.php" {
+				return
+			}
+		}
+		t.Fatalf("known WPProbe file fingerprint was not used: %+v", detection)
+	}
+	t.Fatal("WooCommerce was not detected from its exposed file path")
+}
+
+func TestUnlistedPluginFilePathRemainsGenericEvidence(t *testing.T) {
+	signatures, err := loadPluginSignatures()
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := map[string][]pluginPathEvidence{
+		"woocommerce": {{
+			source: "https://example.test/",
+			match:  "wp-content/plugins/woocommerce/custom-unlisted.php",
+		}},
+	}
+	detections := buildPluginDetections(signatures, nil, nil, paths)
+	for _, detection := range detections {
+		if detection.Slug != "woocommerce" {
+			continue
+		}
+		for _, evidence := range detection.Evidence {
+			if evidence.Type == "asset_file_path" {
+				t.Fatalf("unlisted file path was incorrectly treated as a WPProbe fingerprint: %+v", evidence)
+			}
+			if evidence.Type == "asset_path" {
+				return
+			}
+		}
+	}
+	t.Fatal("generic plugin directory path was not detected")
+}
+
+func TestPluginPathEvidencePreservesKnownFilePath(t *testing.T) {
+	paths := map[string][]pluginPathEvidence{}
+	addPluginPathEvidence(paths, "https://example.test/wp-content/plugins/woocommerce/woocommerce.php?ver=9.9", "https://example.test/")
+	if len(paths["woocommerce"]) != 1 || paths["woocommerce"][0].match != "wp-content/plugins/woocommerce/woocommerce.php" {
+		t.Fatalf("full plugin file path was not preserved: %+v", paths)
+	}
+}
+
 func containsString(values []string, want string) bool {
 	for _, value := range values {
 		if value == want {

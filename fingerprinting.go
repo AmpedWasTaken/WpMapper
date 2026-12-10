@@ -27,6 +27,12 @@ var pluginSignatureData []byte
 //go:embed signatures/wpprobe-endpoints.jsonl
 var pluginEndpointSignatureData []byte
 
+//go:embed signatures/wpprobe-plugin-files.txt
+var pluginFileSignatureData []byte
+
+//go:embed signatures/wpprobe-plugin-slugs.txt
+var pluginSlugCatalogData []byte
+
 const (
 	maxFingerprintAssets      = 24
 	maxFingerprintAssetBytes  = 512 << 10
@@ -37,6 +43,9 @@ const (
 
 type PluginFingerprintReport struct {
 	SignatureCount         int                "json:\"signature_count\""
+	WPProbeSlugCount       int                "json:\"wpprobe_slug_count\""
+	PluginCatalogCount     int                "json:\"plugin_catalog_count\""
+	FilePathSignatureCount int                "json:\"file_path_signature_count\""
 	EndpointSignatureCount int                "json:\"endpoint_signature_count\""
 	Plugins                []PluginDetection  "json:\"plugins\""
 	Assets        []FingerprintAsset "json:\"assets,omitempty\""
@@ -73,6 +82,7 @@ type pluginSignature struct {
 	Name           string   "json:\"name\""
 	Aliases        []string "json:\"aliases,omitempty\""
 	ExactEndpoints []string "json:\"exact_endpoints,omitempty\""
+	FilePaths      []string "json:\"file_paths,omitempty\""
 	HTML           []string "json:\"html,omitempty\""
 	JavaScript  []string "json:\"javascript,omitempty\""
 	Stylesheet  []string "json:\"stylesheet,omitempty\""
@@ -92,7 +102,7 @@ type pluginPathEvidence struct {
 }
 
 var (
-	pluginPathPattern = regexp.MustCompile("(?i)wp-content/plugins/([a-z0-9][a-z0-9_-]*)(?:/|[?#\"'[:space:]]|$)")
+	pluginPathPattern = regexp.MustCompile("(?i)wp-content/plugins/([a-z0-9][a-z0-9_-]*)(?:/([^?#\\\"'[:space:]<>]+))?")
 	restRoutePattern  = regexp.MustCompile("(?i)(?:/wp-json/|wp-json/)([a-z0-9_-]+(?:/[a-z0-9_-]+)*)")
 )
 
@@ -100,6 +110,9 @@ var (
 	pluginSignatureOnce sync.Once
 	cachedPluginSignatures []pluginSignature
 	pluginSignatureLoadErr error
+	cachedPluginCatalogCount int
+	cachedFilePathSignatureCount int
+	cachedWPProbeSlugCount int
 )
 
 func loadPluginSignatures() ([]pluginSignature, error) {
@@ -114,17 +127,62 @@ func decodePluginSignatures() ([]pluginSignature, error) {
 	if err := json.Unmarshal(pluginSignatureData, &signatures); err != nil {
 		return nil, errors.New("embedded plugin signature database is invalid")
 	}
-	bySlug := make(map[string]int, len(signatures)+5000)
+	bySlug := make(map[string]int, len(signatures)+15000)
 	for i := range signatures {
 		signatures[i].Slug = strings.ToLower(strings.TrimSpace(signatures[i].Slug))
-		if signatures[i].Slug == "" || signatures[i].Name == "" {
-			return nil, errors.New("embedded plugin signature has no identity")
+		if !validPluginSlug(signatures[i].Slug) || signatures[i].Name == "" {
+			return nil, errors.New("embedded plugin signature has no valid identity")
 		}
 		bySlug[signatures[i].Slug] = i
 		for _, alias := range signatures[i].Aliases {
 			bySlug[strings.ToLower(strings.TrimSpace(alias))] = i
 		}
 	}
+	ensureSignature := func(slug string) int {
+		slug = strings.ToLower(strings.TrimSpace(slug))
+		if index, exists := bySlug[slug]; exists {
+			return index
+		}
+		index := len(signatures)
+		signatures = append(signatures, pluginSignature{Slug: slug, Name: displayPluginSlug(slug)})
+		bySlug[slug] = index
+		return index
+	}
+
+	catalogSlugs := make(map[string]bool, 10000)
+	wpProbeSlugs := make(map[string]bool, 15000)
+	for _, line := range strings.Split(string(pluginSlugCatalogData), "\n") {
+		slug := strings.ToLower(strings.TrimSpace(line))
+		if !validPluginSlug(slug) {
+			continue
+		}
+		ensureSignature(slug)
+		catalogSlugs[slug] = true
+		wpProbeSlugs[slug] = true
+	}
+	cachedPluginCatalogCount = len(catalogSlugs)
+
+	seenFilePaths := make(map[string]bool, 12500)
+	for _, line := range strings.Split(string(pluginFileSignatureData), "\n") {
+		entry := strings.ToLower(strings.TrimSpace(line))
+		separator := strings.IndexByte(entry, '/')
+		if separator <= 0 || separator == len(entry)-1 {
+			continue
+		}
+		slug, relative := entry[:separator], entry[separator+1:]
+		if !validPluginSlug(slug) || relative == "" || strings.Contains(relative, "\\") || path.IsAbs(relative) || path.Clean(relative) != relative || relative == "." || strings.HasPrefix(relative, "../") {
+			continue
+		}
+		index := ensureSignature(slug)
+		wpProbeSlugs[slug] = true
+		key := slug + "\x00" + relative
+		if seenFilePaths[key] {
+			continue
+		}
+		seenFilePaths[key] = true
+		signatures[index].FilePaths = append(signatures[index].FilePaths, relative)
+	}
+	cachedFilePathSignatureCount = len(seenFilePaths)
 
 	decoder := json.NewDecoder(bytes.NewReader(pluginEndpointSignatureData))
 	for {
@@ -138,15 +196,11 @@ func decodePluginSignatures() ([]pluginSignature, error) {
 		}
 		for slug, endpoints := range entry {
 			slug = strings.ToLower(strings.TrimSpace(slug))
-			if slug == "" || len(endpoints) == 0 {
+			if !validPluginSlug(slug) || len(endpoints) == 0 {
 				continue
 			}
-			index, exists := bySlug[slug]
-			if !exists {
-				index = len(signatures)
-				signatures = append(signatures, pluginSignature{Slug: slug, Name: displayPluginSlug(slug)})
-				bySlug[slug] = index
-			}
+			index := ensureSignature(slug)
+			wpProbeSlugs[slug] = true
 			for _, endpoint := range endpoints {
 				endpoint = strings.TrimSpace(endpoint)
 				if endpoint == "" {
@@ -165,7 +219,22 @@ func decodePluginSignatures() ([]pluginSignature, error) {
 			}
 		}
 	}
+	cachedWPProbeSlugCount = len(wpProbeSlugs)
 	return signatures, nil
+}
+
+func validPluginSlug(slug string) bool {
+	if slug == "" {
+		return false
+	}
+	for i := 0; i < len(slug); i++ {
+		c := slug[i]
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (i > 0 && (c == '_' || c == '-')) {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 func fingerprintPlugins(c *http.Client, base *url.URL, page PageAnalysis) PluginFingerprintReport {
@@ -186,10 +255,13 @@ func fingerprintPlugins(c *http.Client, base *url.URL, page PageAnalysis) Plugin
 		return report
 	}
 	report.SignatureCount = len(signatures)
+	report.WPProbeSlugCount = cachedWPProbeSlugCount
+	report.PluginCatalogCount = cachedPluginCatalogCount
+	report.FilePathSignatureCount = cachedFilePathSignatureCount
 	for _, signature := range signatures {
 		report.EndpointSignatureCount += len(signature.ExactEndpoints)
 	}
-	report.Coverage = append(report.Coverage, "plugin_endpoint_catalog")
+	report.Coverage = append(report.Coverage, "plugin_slug_catalog", "plugin_file_path_catalog", "plugin_endpoint_catalog")
 
 	materials := []fingerprintMaterial{{kind: "html", source: page.Source, content: htmlFingerprintText(page.sourceBody)}}
 	report.Coverage = append(report.Coverage, "html_plugin_paths")
@@ -353,7 +425,11 @@ func detectPluginSignature(
 	pathSlugs := append([]string{signature.Slug}, signature.Aliases...)
 	for _, slug := range pathSlugs {
 		for _, item := range pathEvidence[slug] {
-			add("asset_path", item.source, item.match)
+			evidenceType := "asset_path"
+			if pluginFilePathMatches(signature.FilePaths, slug, item.match) {
+				evidenceType = "asset_file_path"
+			}
+			add(evidenceType, item.source, item.match)
 		}
 	}
 
@@ -458,7 +534,7 @@ func detectPluginSignature(
 
 func fingerprintConfidence(evidence []FingerprintEvidence) int {
 	weights := map[string]int{
-		"asset_path": 95, "rest_endpoint": 35, "rest_endpoint_shared": 18, "ajax_action": 45,
+		"asset_path": 95, "asset_file_path": 95, "rest_endpoint": 35, "rest_endpoint_shared": 18, "ajax_action": 45,
 		"javascript": 42, "inline_javascript": 42,
 		"stylesheet": 38, "inline_stylesheet": 35, "html_marker": 28,
 	}
@@ -468,6 +544,9 @@ func fingerprintConfidence(evidence []FingerprintEvidence) int {
 	uniqueRouteCount, sharedRouteCount := 0, 0
 	for _, item := range evidence {
 		category := item.Type
+		if category == "asset_file_path" {
+			category = "asset_path"
+		}
 		if category == "inline_javascript" {
 			category = "javascript"
 		}
@@ -605,7 +684,14 @@ func addPluginPathEvidence(dst map[string][]pluginPathEvidence, content, source 
 		if slug == "" {
 			continue
 		}
-		evidence := pluginPathEvidence{source: source, match: "wp-content/plugins/" + slug}
+		matchedPath := "wp-content/plugins/" + slug
+		if len(match) > 2 && match[2] != "" {
+			relative := strings.TrimRight(match[2], ".,;:)]}")
+			if relative != "" {
+				matchedPath += "/" + relative
+			}
+		}
+		evidence := pluginPathEvidence{source: source, match: matchedPath}
 		already := false
 		for _, existing := range dst[slug] {
 			if existing.source == evidence.source && existing.match == evidence.match {
@@ -617,6 +703,21 @@ func addPluginPathEvidence(dst map[string][]pluginPathEvidence, content, source 
 			dst[slug] = append(dst[slug], evidence)
 		}
 	}
+}
+
+func pluginFilePathMatches(filePaths []string, slug, match string) bool {
+	prefix := "wp-content/plugins/" + strings.ToLower(slug) + "/"
+	value := strings.ToLower(match)
+	if !strings.HasPrefix(value, prefix) {
+		return false
+	}
+	relative := strings.TrimPrefix(value, prefix)
+	for _, candidate := range filePaths {
+		if candidate == relative {
+			return true
+		}
+	}
+	return false
 }
 
 func extractRESTRoutes(content string) []string {
