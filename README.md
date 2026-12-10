@@ -111,6 +111,7 @@ In JSON, **transport.page** identifies the source URL, method, HTTP status, medi
 
 The **plugin_fingerprinting** object contains:
 - **plugins:** candidate plugin slugs, names, confidence, ambiguity and matched evidence.
+- **signature_count** and **endpoint_signature_count:** the size of the merged plugin catalog and its exact REST route dataset.
 - **assets:** same-origin JavaScript/CSS request status, analyzed byte count and analysis result.
 - **rest_endpoints:** discovered non-core REST routes.
 - **coverage** and **limitations:** what was actually inspected and what was unavailable.

@@ -65,6 +65,55 @@ func TestElementorFreeMarkupDoesNotImplyPro(t *testing.T) {
 		}
 	}
 }
+func TestEndpointCatalogLoadsThousandsOfPlugins(t *testing.T) {
+	signatures, err := loadPluginSignatures()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(signatures) < 5000 {
+		t.Fatalf("expected the embedded endpoint catalog to contain thousands of plugins, got %d", len(signatures))
+	}
+	endpointCount := 0
+	for _, signature := range signatures {
+		endpointCount += len(signature.ExactEndpoints)
+	}
+	if endpointCount < 45000 {
+		t.Fatalf("expected tens of thousands of exact endpoint signatures, got %d", endpointCount)
+	}
+	for _, signature := range signatures {
+		if signature.Slug == "woocommerce" {
+			if len(signature.ExactEndpoints) == 0 {
+				t.Fatal("WooCommerce endpoint signatures were not merged into the curated signature")
+			}
+			return
+		}
+	}
+	t.Fatal("WooCommerce signature missing from merged catalog")
+}
+
+func TestExactEndpointSignaturesDoNotPrefixMatch(t *testing.T) {
+	signature := pluginSignature{Slug: "example-plugin", Name: "Example Plugin", ExactEndpoints: []string{"/example/v1"}}
+	routes := map[string]string{"/example/v1/extra": "https://example.test/wp-json/"}
+	if detections := buildPluginDetections([]pluginSignature{signature}, nil, routes, nil); len(detections) != 0 {
+		t.Fatalf("an exact endpoint signature matched a child route: %+v", detections)
+	}
+	routes["/example/v1"] = "https://example.test/wp-json/"
+	detections := buildPluginDetections([]pluginSignature{signature}, nil, routes, nil)
+	if len(detections) != 1 || detections[0].ConfidenceLabel != "low" {
+		t.Fatalf("exact endpoint was not reported as low-confidence evidence: %+v", detections)
+	}
+}
+
+func TestSingleSharedEndpointDoesNotCreatePluginCandidates(t *testing.T) {
+	signatures := []pluginSignature{
+		{Slug: "plugin-one", Name: "Plugin One", ExactEndpoints: []string{"/shared/v1"}},
+		{Slug: "plugin-two", Name: "Plugin Two", ExactEndpoints: []string{"/shared/v1"}},
+	}
+	routes := map[string]string{"/shared/v1": "https://example.test/wp-json/"}
+	if detections := buildPluginDetections(signatures, nil, routes, nil); len(detections) != 0 {
+		t.Fatalf("one ambiguous route produced candidates: %+v", detections)
+	}
+}
 func TestFingerprintIgnoresUnmatchedGenericText(t *testing.T) {
 	materials := []fingerprintMaterial{{kind: "html", source: "https://example.test/", content: "<p>We like WooCommerce and WordPress plugins.</p>"}}
 	signatures, err := loadPluginSignatures()

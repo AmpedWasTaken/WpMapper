@@ -176,8 +176,8 @@ func printReport(w io.Writer, r Report, format string) error {
 				analyzed++
 			}
 		}
-		fmt.Fprintf(t, "Analyzed same-origin assets: %d | Public REST endpoints: %d\n",
-			analyzed, len(r.PluginFingerprinting.RESTEndpoints))
+		fmt.Fprintf(t, "Plugin signatures: %d (%d REST signatures) | Analyzed same-origin assets: %d | Public REST endpoints: %d\n",
+			r.PluginFingerprinting.SignatureCount, r.PluginFingerprinting.EndpointSignatureCount, analyzed, len(r.PluginFingerprinting.RESTEndpoints))
 	}
 	if r.UserAPI != nil {
 		fmt.Fprintf(t, "Authenticated user API HEAD: HTTP %d (%s)\n", r.UserAPI.Status, r.UserAPI.Interpretation)
