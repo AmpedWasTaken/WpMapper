@@ -1,12 +1,18 @@
 # Third-party notices
 
-## WPProbe endpoint signature data
+## WPProbe plugin fingerprint datasets
 
-The file **signatures/wpprobe-endpoints.jsonl** is derived from the endpoint mapping data in [Chocapikk/WpProbe](https://github.com/Chocapikk/wpprobe), specifically **internal/file/files/scanned_plugins.json**, pinned to source commit:
+The following data files are derived from [Chocapikk/WpProbe](https://github.com/Chocapikk/wpprobe), pinned to source commit:
 
 https://github.com/Chocapikk/wpprobe/commit/651a3a9cd7e9af41f45cb4fd4379df4d487d4b0c
 
-The imported snapshot contains 5,344 plugin slugs and 46,623 REST endpoint signatures. WpMapper uses this data to passively match exact route strings exposed by a public WordPress REST API index. No WPProbe scanner source code is included.
+| WpMapper data file | WPProbe source file | Imported data |
+|---|---|---|
+| `signatures/wpprobe-endpoints.jsonl` | `internal/file/files/scanned_plugins.json` | 5,344 plugin slugs; 46,623 exact REST endpoint signatures |
+| `signatures/wpprobe-plugin-files.txt` | `internal/file/files/plugin_fingerprints.txt` | 12,493 exact plugin-relative file paths across 7,131 slugs |
+| `signatures/wpprobe-plugin-slugs.txt` | `internal/file/files/wordpress_plugins.txt` | 9,988 unique plugin slugs |
+
+The union of these three datasets contains 14,215 unique plugin slugs. WpMapper uses the endpoint dataset for exact public REST route matching, the file-path dataset only to recognize paths already exposed in fetched HTML/JavaScript/CSS, and the slug list as an additional plugin-name catalog. It does not import WPProbe scanner source code or use its file-path list to make brute-force requests.
 
 Copyright (c) 2025 Valentin Lobstein (Chocapikk) <balgogan@protonmail.com>
 

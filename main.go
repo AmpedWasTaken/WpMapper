@@ -29,8 +29,6 @@ type Component struct {
 
 type Report struct {
 	ComponentInventoryStatus string "json:\"component_inventory_status,omitempty\""
-	MustUsePlugins            []Component                  "json:\"must_use_plugins,omitempty\""
-	DropIns                   []Component                  "json:\"drop_ins,omitempty\""
 	InventorySources          map[string]string            "json:\"inventory_sources,omitempty\""
 	Target                    string                       "json:\"target\""
 	Mode                      string                       "json:\"mode\""
@@ -90,13 +88,12 @@ func readAPI(c *http.Client, u url.URL, username, password string, dest any) err
 func audit(c *http.Client, base *url.URL, username, password string) (Report, error) {
 	r := Report{Target: base.String(), Plugins: []Component{}, Themes: []Component{}, Coverage: []string{}, Limitations: []string{"Core version is not reported by this inventory API.", "Results are limited to components exposed to the authenticated account."}}
 	var identity struct {
-		ID       int             "json:\"id\""
-		Extended json.RawMessage "json:\"wpmapper_plugin_inventory\""
+		ID int "json:\"id\""
 	}
 	if username == "" || password == "" {
 		return r, errors.New("WordPress application credentials are required")
 	}
-	identityURL := inventoryURL(base, "users/me", url.Values{"_fields": {"id,wpmapper_plugin_inventory"}})
+	identityURL := inventoryURL(base, "users/me", url.Values{"_fields": {"id"}})
 	if err := readAPI(c, identityURL, username, password, &identity); err != nil || identity.ID <= 0 {
 		return r, errors.New("WordPress authentication could not be verified")
 	}
@@ -108,7 +105,6 @@ func audit(c *http.Client, base *url.URL, username, password string) (Report, er
 		r.Coverage = append(r.Coverage, "user_api_status")
 	}
 	r.InventorySources = make(map[string]string)
-	r.addExtendedInventory(identity.Extended, identityURL.String())
 	var plugins []Component
 	pluginsURL := inventoryURL(base, "plugins", url.Values{"context": {"edit"}, "_fields": {"plugin,version,status,requires_wp,requires_php"}})
 	if err := readAPI(c, pluginsURL, username, password, &plugins); err != nil || validateInventory(plugins, false) != nil {
@@ -176,13 +172,13 @@ func printReport(w io.Writer, r Report, format string) error {
 				analyzed++
 			}
 		}
-		fmt.Fprintf(t, "Plugin signatures: %d (%d REST signatures) | Analyzed same-origin assets: %d | Public REST endpoints: %d\n",
-			r.PluginFingerprinting.SignatureCount, r.PluginFingerprinting.EndpointSignatureCount, analyzed, len(r.PluginFingerprinting.RESTEndpoints))
+		fmt.Fprintf(t, "Plugin catalog: %d slugs (%d WPProbe; %d popular) | File fingerprints: %d | REST fingerprints: %d | Analyzed assets: %d | Public REST routes: %d\n",
+			r.PluginFingerprinting.SignatureCount, r.PluginFingerprinting.WPProbeSlugCount, r.PluginFingerprinting.PluginCatalogCount, r.PluginFingerprinting.FilePathSignatureCount, r.PluginFingerprinting.EndpointSignatureCount, analyzed, len(r.PluginFingerprinting.RESTEndpoints))
 	}
 	if r.UserAPI != nil {
 		fmt.Fprintf(t, "Authenticated user API HEAD: HTTP %d (%s)\n", r.UserAPI.Status, r.UserAPI.Interpretation)
 	}
-	for _, group := range []string{"plugins", "must_use_plugins", "drop_ins", "themes"} {
+	for _, group := range []string{"plugins", "themes"} {
 		if source := r.InventorySources[group]; source != "" {
 			fmt.Fprintf(t, "%s inventory (confirmed): %s\n", group, safe(source))
 		}
@@ -194,7 +190,7 @@ func printReport(w io.Writer, r Report, format string) error {
 		for _, group := range []struct {
 			name string
 			list []Component
-		}{{"plugin", r.Plugins}, {"must-use", r.MustUsePlugins}, {"drop-in", r.DropIns}, {"theme", r.Themes}} {
+		}{{"plugin", r.Plugins}, {"theme", r.Themes}} {
 			for _, x := range group.list {
 				name := x.Plugin
 				if group.name == "theme" {

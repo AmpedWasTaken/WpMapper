@@ -45,7 +45,6 @@ On Windows, build with **go build -o wpmapper.exe .**. The client verifies TLS, 
 | Inline and external JavaScript/CSS | Plugin-specific namespaces, configuration objects, selectors and class names |
 | Public REST endpoints | Plugin-specific namespaces from **/wp-json/** or **?rest_route=/** |
 | Plugin fingerprints | Weighted evidence from independent sources, with confidence and ambiguity indicators |
-| Must-use plugins and drop-ins | Optional administrator inventory, including files with no front-end assets |
 | Document metadata | Named generator, application-name and description values, detected character encoding and comment count |
 | Plugin and theme inventory | Validated JSON from the authenticated WordPress REST API |
 | Installed versions, activation state and requirements | Fields returned for each inventory entry |
@@ -55,13 +54,13 @@ The HTML tokenizer reads the response body directly. It decodes character sets a
 
 ## Plugin recognition
 
-The embedded, data-driven signature catalog covers 40 commonly encountered plugins, including WooCommerce, Elementor, Elementor Pro, Yoast SEO, Rank Math, Contact Form 7, WPForms, Gravity Forms, Advanced Custom Fields, Jetpack, WPML, Polylang, Wordfence, LiteSpeed Cache, WP Rocket, The Events Calendar, GiveWP, Easy Digital Downloads, and popular form, gallery, builder, analytics and cookie plugins.
+The embedded catalog combines 40 curated HTML/JavaScript/CSS signatures with all three WPProbe plugin datasets, pinned to source commit `651a3a9cd7e9af41f45cb4fd4379df4d487d4b0c`. WPProbe’s datasets together cover 14,215 unique plugin slugs, 12,493 exact plugin-file path fingerprints across 7,131 slugs, and 46,623 exact REST endpoint fingerprints across 5,344 slugs. Its popularity list contains 9,988 unique plugin slugs.
 
-New signatures can be added to **signatures/plugins.json** without changing the scanner engine.
+Curated frontend signatures can be added to **signatures/plugins.json** without changing the scanner engine. The imported WPProbe datasets are stored in **signatures/wpprobe-plugin-slugs.txt**, **signatures/wpprobe-plugin-files.txt**, and **signatures/wpprobe-endpoints.jsonl**. Their source and MIT attribution are documented in **THIRD_PARTY_NOTICES.md**.
 
 WpMapper combines:
 - **HTML attributes:** plugin-specific classes, IDs and data attributes.
-- **Asset paths:** direct references to **wp-content/plugins/{slug}/**, including references found in markup and asset source.
+- **Asset paths:** direct references to **wp-content/plugins/{slug}/**, including exact relative file paths from WPProbe when they are exposed in markup, JavaScript or CSS.
 - **JavaScript:** plugin namespaces, localized configuration objects and known AJAX action identifiers.
 - **CSS:** plugin-specific selectors, class names and stylesheet markers.
 - **REST API:** public plugin namespaces exposed by the WordPress route index, including the query-based fallback when pretty REST URLs are unavailable.
@@ -69,12 +68,12 @@ WpMapper combines:
 Each candidate includes:
 - A confidence score and low/medium/high label.
 - The exact matched marker and its source.
-- The evidence category (asset path, JavaScript, stylesheet, HTML marker, AJAX action or REST endpoint).
+- The evidence category (plugin directory path, known plugin file path, JavaScript, stylesheet, HTML marker, AJAX action or REST endpoint).
 - An ambiguity indicator when an endpoint signature is shared.
 
 A plugin directory path is strong evidence that a public asset references that plugin slug. JavaScript/CSS markers and REST routes are supporting fingerprints. Public fingerprints are candidates, not proof that a plugin is currently installed or active. A cached asset, stale HTML, copied script or shared endpoint can produce a match.
 
-The scanner does not brute-force plugin directories or probe arbitrary plugin-specific endpoints. Only the public REST index and referenced same-origin assets are fetched.
+WPProbe file-path signatures are matched only against paths already exposed in the supplied HTML, JavaScript or CSS; WpMapper never requests those files as probes. The scanner does not brute-force plugin directories or probe arbitrary plugin-specific endpoints. Only the public REST index and referenced same-origin assets are fetched.
 
 ### Supported component recognition
 
@@ -85,21 +84,6 @@ Public fingerprints supplement the existing authenticated inventory; they do not
 | Standard plugins | Asset paths, HTML/JS/CSS signatures and REST routes | Identity, version and status when returned |
 | Single-file plugins | Only when public code or routes expose a signature | Identity, version and status when returned |
 | Themes, including child themes | Public asset references | Identity, version and status when returned |
-| Must-use plugins | Only if public output exposes a recognizable reference | Top-level files with the optional administrative helper |
-| Drop-ins | Usually not publicly fingerprintable | Recognized files with the optional administrative helper |
-
-### Named regression fixtures
-
-The repository includes an opt-in local WordPress integration test for these known components:
-
-| Component | Type | Expected installed version |
-|---|---|---|
-| Evidence Lab | Test plugin | 1.4.0-rc.2 |
-| Twenty Twenty-Five | Theme | 1.3 |
-| wpmapper-test-loader.php | Must-use fixture | 3.1-rc.2 |
-| maintenance.php | Drop-in fixture | 2.4 |
-
-These are test fixtures, not a catalog of public HTML fingerprints. Running the local integration test is required to verify these expectations against a live installation.
 
 ## Reports
 
@@ -111,7 +95,11 @@ In JSON, **transport.page** identifies the source URL, method, HTTP status, medi
 
 The **plugin_fingerprinting** object contains:
 - **plugins:** candidate plugin slugs, names, confidence, ambiguity and matched evidence.
-- **signature_count** and **endpoint_signature_count:** the size of the merged plugin catalog and its exact REST route dataset.
+- **signature_count:** the total number of merged plugin slugs.
+- **wpprobe_slug_count:** unique slugs across all three imported WPProbe datasets.
+- **plugin_catalog_count:** unique slugs in WPProbe’s popularity catalog.
+- **file_path_signature_count:** exact plugin-relative file paths imported from WPProbe.
+- **endpoint_signature_count:** exact REST endpoint signatures imported from WPProbe.
 - **assets:** same-origin JavaScript/CSS request status, analyzed byte count and analysis result.
 - **rest_endpoints:** discovered non-core REST routes.
 - **coverage** and **limitations:** what was actually inspected and what was unavailable.
@@ -127,7 +115,7 @@ Query strings and fragments are removed from exported asset URLs and evidence so
 | Unknown | The inventory omitted a value or the asset has no matching inventory entry. |
 | Invalid | A nonempty inventory value contains surrounding whitespace or unsafe control characters; it is not confirmed. |
 
-For example, the WordPress lab plugin serves **example.js?ver=44** and reports installed version **1.4.0-rc.2**. JSON stores **44** in the observation's asset version labels and **1.4.0-rc.2** in the plugin inventory's version. A cached reference can also point to an inactive component. Each successful inventory collection includes its request URL in **inventory_sources**.
+Asset labels such as **?ver=44** are kept separate from installed plugin versions; a public cache-busting value is never treated as proof of the installed version. A cached asset can also refer to an inactive component. Each successful authenticated inventory collection includes its request URL in **inventory_sources**.
 
 ### Export reliability
 
@@ -145,18 +133,11 @@ Configure a revocable WordPress Application Password for an account with the req
 
 Run the same CLI command. Credentials go to the REST routes for the configured installation. The page and public fingerprint requests remain anonymous. Invalid or duplicate inventory identifiers cause the affected collection to be rejected. Check **coverage** and **limitations** before interpreting an empty list. Exported asset references omit URL query strings and fragments by default. Explicit asset version labels, path segments, metadata and administrative inventory can still contain sensitive information; review reports before sharing.
 
-### Must-use plugins and drop-ins
-
-On a site you administer, copy [wpmapper-inventory](wordpress/wpmapper-inventory/) to **wp-content/plugins/** and activate **WpMapper Extended Inventory**. Run the usual authenticated CLI command. The helper adds an explicitly requested field to the existing current-user REST response. On single-site WordPress it requires **manage_options**. On multisite it requires **manage_network_plugins**.
-
-The JSON report lists the files separately under **must_use_plugins** and **drop_ins**. The table shows their file names and declared versions. A missing version or runtime activation state is shown as unknown. Each successful collection has a coverage entry, including an empty collection. Without the helper or the necessary permissions, coverage is limited to the standard inventory.
-
-The must-use list covers top-level files recognized by WordPress. A loader that includes additional code from subdirectories produces one inventory entry for the loader. Drop-ins cover the special files recognized by that WordPress installation.
-
 ## Limitations
 
 - Public fingerprints identify exposed references and code, not definitive installed-component inventory. Plugins with no public assets, no recognizable inline code and no public REST routes may not be detected.
 - Only same-origin JavaScript and CSS assets are fetched. Third-party CDN assets are not requested. Redirects are not followed.
+- WPProbe file-path signatures are passive evidence only; WpMapper does not request or probe those paths.
 - The scanner does not brute-force plugin directories or probe arbitrary plugin-specific endpoints.
 - The REST index may be disabled, filtered, cached or incomplete. Endpoint signatures can be shared by multiple plugins.
 - Public asset version query parameters are not treated as installed plugin versions. Exact installed versions and activation state require authenticated inventory evidence.
@@ -174,16 +155,6 @@ go build ./...
 ```
 
 CI runs vet, tests and a build on Linux, Windows and macOS, with a separate Linux race job.
-
-### Live WordPress regression
-
-The opt-in test exercises the CLI in both modes over HTTPS. Use a disposable loopback WordPress 6.8.3 installation with Twenty Twenty-Five 1.3 active, working REST routes and a TLS certificate trusted by Go. Copy **testdata/evidence-lab** into **wp-content/plugins/**, activate Evidence Lab, and set the three administrative environment variables above. Use a loopback IP in the installation URL. Then run the following command (POSIX shell).
-
-```sh
-WPMAPPER_TEST_WORDPRESS=1 go test -count=1 -v -run '^TestWordPressLab$' .
-```
-
-The test checks the plugin version and active theme version independently of their asset labels. To include the extended inventory in the live test, activate the helper on the disposable site, copy the files from **testdata/extended/** into the corresponding locations under **wp-content/**, and also set **WPMAPPER_TEST_EXTENDED=1**. The assertions check both file versions and their authenticated provenance. The ordinary test suite uses local TLS fixtures and requires no WordPress installation.
 
 ## Responsible use
 
